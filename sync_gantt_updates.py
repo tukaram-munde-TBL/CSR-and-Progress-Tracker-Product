@@ -118,13 +118,35 @@ def main():
 
     by_name = {str(c.get("name", "")).strip().lower(): c["id"] for c in new_companies if c.get("name")}
     client_to_company = {}
+
+    # 1. Exact ID or exact name match
     for c in old_clients:
         cname = str(c.get("name", "")).strip().lower()
-        if cname in by_name:
-            client_to_company[c["id"]] = by_name[cname]
-        elif any(nc["id"] == c["id"] for nc in new_companies):
+        if any(nc["id"] == c["id"] for nc in new_companies):
             client_to_company[c["id"]] = c["id"]
-        else:
+        elif cname in by_name:
+            client_to_company[c["id"]] = by_name[cname]
+
+    # 2. Dynamic ground-truth match via shared row IDs already migrated into merged DB
+    #    (Handles companies renamed during CSR+Gantt merge without any hardcoded names)
+    id_bridge_tables = [
+        ("projects", "gantt_projects"),
+        ("tasks", "gantt_tasks"),
+        ("time_logs", "gantt_time_logs"),
+        ("mom_action_items", "gantt_mom_action_items"),
+    ]
+    for old_tbl, new_tbl in id_bridge_tables:
+        if len(client_to_company) == len(old_clients):
+            break
+        old_links = {r["id"]: r.get("client_id") for r in fetch_all(OLD_GANTT_URL, OLD_GANTT_KEY, old_tbl, "id,client_id") if r.get("client_id")}
+        for nr in fetch_all(NEW_STG_URL, NEW_STG_KEY, new_tbl, "id,client_id"):
+            old_cid = old_links.get(nr.get("id"))
+            new_cid = nr.get("client_id")
+            if old_cid and new_cid and old_cid not in client_to_company:
+                client_to_company[old_cid] = new_cid
+
+    for c in old_clients:
+        if c["id"] not in client_to_company:
             print(f"[WARN] Old client not matched in merged companies: {c.get('name')} ({c.get('id')})")
 
     print(f"Mapped {len(client_to_company)}/{len(old_clients)} old Gantt clients -> merged companies.")
