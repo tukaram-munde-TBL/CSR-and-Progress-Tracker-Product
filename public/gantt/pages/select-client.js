@@ -85,17 +85,45 @@ async function renderClientGrid() {
             card.className = 'client-card';
             card.style.position = 'relative';
             
-            let logoHtml = '';
+            const createLogoFallback = () => {
+                const fallback = document.createElement('div');
+                fallback.className = 'client-logo';
+                fallback.style.display = 'flex';
+                fallback.style.justifyContent = 'center';
+                fallback.style.alignItems = 'center';
+                fallback.style.background = '#f1f5f9';
+                fallback.style.color = '#94a3b8';
+                fallback.style.fontSize = '2rem';
+                fallback.innerHTML = '<i class="fas fa-building"></i>';
+                return fallback;
+            };
+
+            const titleEl = document.createElement('h3');
+            titleEl.className = 'client-name';
+            titleEl.textContent = client.name || '';
+
             if (client.logo_url) {
-                logoHtml = `<img src="${window.esc(client.logo_url)}" alt="${window.esc(client.name)} Logo" class="client-logo" onerror="this.style.display='none'">`;
+                const imgEl = document.createElement('img');
+                imgEl.alt = `${client.name || ''} Logo`;
+                imgEl.className = 'client-logo';
+                imgEl.onerror = () => {
+                    imgEl.replaceWith(createLogoFallback());
+                };
+                if (typeof window.resolveClientAssetUrl === 'function') {
+                    window.resolveClientAssetUrl(client.logo_url).then((resolved) => {
+                        imgEl.src = resolved || client.logo_url;
+                    }).catch(() => {
+                        imgEl.replaceWith(createLogoFallback());
+                    });
+                } else {
+                    imgEl.src = client.logo_url;
+                }
+                card.appendChild(imgEl);
             } else {
-                logoHtml = `<div class="client-logo" style="display:flex; justify-content:center; align-items:center; background:#f1f5f9; color:#94a3b8; font-size:2rem;"><i class="fas fa-building"></i></div>`;
+                card.appendChild(createLogoFallback());
             }
-            
-            card.innerHTML = `
-                ${logoHtml}
-                <h3 class="client-name">${window.esc(client.name)}</h3>
-            `;
+
+            card.appendChild(titleEl);
             
             const editBtn = document.createElement('button');
             editBtn.innerHTML = '<i class="fas fa-pencil-alt"></i>';
@@ -249,8 +277,15 @@ async function openEditClientModal(client) {
     document.getElementById('new-bg-thumbnails').innerHTML = '';
     
     if (client.logo_url) {
-        document.getElementById('current-logo-preview').src = client.logo_url;
+        const previewEl = document.getElementById('current-logo-preview');
         document.getElementById('current-logo-container').style.display = 'block';
+        if (typeof window.resolveClientAssetUrl === 'function') {
+            window.resolveClientAssetUrl(client.logo_url).then((resolved) => {
+                previewEl.src = resolved || client.logo_url;
+            });
+        } else {
+            previewEl.src = client.logo_url;
+        }
     } else {
         document.getElementById('current-logo-container').style.display = 'none';
     }

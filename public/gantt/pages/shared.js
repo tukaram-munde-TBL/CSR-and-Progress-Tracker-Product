@@ -342,6 +342,50 @@ function formatRichText(text) {
     return html;
 }
 
+window.resolveClientAssetUrl = async function(rawUrl) {
+    if (!rawUrl || typeof rawUrl !== 'string') return '';
+    if (!window.supabaseClient && window.supabaseClientReady) {
+        await window.supabaseClientReady;
+    }
+
+    if (rawUrl.includes('company-documents')) {
+        let path = rawUrl;
+        if (path.includes('/object/public/company-documents/')) {
+            path = path.split('/object/public/company-documents/')[1].split('?')[0];
+        } else if (path.includes('/company-documents/')) {
+            path = path.split('/company-documents/')[1].split('?')[0];
+        } else if (path.startsWith('company-documents/')) {
+            path = path.substring('company-documents/'.length);
+        }
+
+        let decodedPath = path;
+        try { decodedPath = decodeURIComponent(path); } catch (e) { /* keep raw path */ }
+
+        if (window.supabaseClient) {
+            const { data } = await window.supabaseClient.storage.from('company-documents').createSignedUrl(decodedPath, 3600);
+            if (data?.signedUrl) return data.signedUrl;
+        }
+        return rawUrl;
+    }
+
+    let finalUrl = rawUrl;
+    if (finalUrl.includes('amfnkkdmzicqzykcpdkk.supabase.co')) {
+        finalUrl = finalUrl.replace('amfnkkdmzicqzykcpdkk.supabase.co', 'cjtiikzjqxvsokysqcmd.supabase.co');
+    }
+    if (finalUrl.includes('fioehwoexsrshfnzdalb.supabase.co')) {
+        finalUrl = finalUrl.replace('fioehwoexsrshfnzdalb.supabase.co', 'cjtiikzjqxvsokysqcmd.supabase.co');
+    }
+
+    if (!finalUrl.startsWith('http') && !finalUrl.startsWith('data:') && !finalUrl.startsWith('blob:') && window.supabaseClient) {
+        const cleanPath = finalUrl.startsWith('/') ? finalUrl.substring(1) : finalUrl;
+        const { data } = window.supabaseClient.storage.from('public-assets').getPublicUrl(cleanPath);
+        if (data && data.publicUrl) {
+            finalUrl = data.publicUrl;
+        }
+    }
+    return finalUrl;
+};
+
 window.updateHeaderLogo = function(clientId) {
     if (!clientId) return;
     
@@ -350,58 +394,16 @@ window.updateHeaderLogo = function(clientId) {
         // Update LocalStorage cache for the inline scripts on the next page
         const logoImg = document.querySelector('.logo-left img');
         if (client.logo_url) {
-            if (client.logo_url.includes('company-documents')) {
-                let path = client.logo_url;
-                if (path.includes('/object/public/company-documents/')) {
-                    path = path.split('/object/public/company-documents/')[1].split('?')[0];
-                } else if (path.includes('/company-documents/')) {
-                    path = path.split('/company-documents/')[1].split('?')[0];
-                } else if (path.startsWith('company-documents/')) {
-                    path = path.substring('company-documents/'.length);
-                }
-
-                const decodedPath = decodeURIComponent(path);
-                if (window.supabaseClient) {
-                    window.supabaseClient.storage.from('company-documents').createSignedUrl(decodedPath, 3600)
-                        .then(({ data, error }) => {
-                            const finalUrl = data?.signedUrl || client.logo_url;
-                            localStorage.setItem('selectedClientLogo', finalUrl);
-                            if (logoImg && !document.getElementById('select-client-page')) {
-                                logoImg.src = finalUrl;
-                                logoImg.style.display = 'block';
-                                const logoDiv = document.querySelector('.logo-left');
-                                if (logoDiv) logoDiv.style.opacity = '1';
-                            }
-                        });
-                }
-            } else {
-                let finalUrl = client.logo_url;
-                
-                // If it's a full URL from the OLD databases, swap it to the new database URL
-                if (finalUrl.includes('amfnkkdmzicqzykcpdkk.supabase.co')) {
-                    finalUrl = finalUrl.replace('amfnkkdmzicqzykcpdkk.supabase.co', 'cjtiikzjqxvsokysqcmd.supabase.co');
-                }
-                if (finalUrl.includes('fioehwoexsrshfnzdalb.supabase.co')) {
-                    finalUrl = finalUrl.replace('fioehwoexsrshfnzdalb.supabase.co', 'cjtiikzjqxvsokysqcmd.supabase.co');
-                }
-
-                if (!finalUrl.startsWith('http') && window.supabaseClient) {
-                    let cleanPath = finalUrl.startsWith('/') ? finalUrl.substring(1) : finalUrl;
-                    const { data } = window.supabaseClient.storage.from('public-assets').getPublicUrl(cleanPath);
-                    if (data && data.publicUrl) {
-                        finalUrl = data.publicUrl;
-                    }
-                    console.log("[Logo Debug] Resolved public URL:", finalUrl);
-                }
-                
-                localStorage.setItem('selectedClientLogo', finalUrl);
+            window.resolveClientAssetUrl(client.logo_url).then((finalUrl) => {
+                const resolved = finalUrl || client.logo_url;
+                localStorage.setItem('selectedClientLogo', resolved);
                 if (logoImg && !document.getElementById('select-client-page')) {
-                    logoImg.src = finalUrl;
+                    logoImg.src = resolved;
                     logoImg.style.display = 'block';
                     const logoDiv = document.querySelector('.logo-left');
                     if (logoDiv) logoDiv.style.opacity = '1';
                 }
-            }
+            });
         } else {
             localStorage.removeItem('selectedClientLogo');
             if (logoImg && !document.getElementById('select-client-page')) {
