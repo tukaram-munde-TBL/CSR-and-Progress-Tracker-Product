@@ -103,6 +103,15 @@ def upsert_rows(url: str, key: str, table: str, rows: list, only_missing: bool =
     return written
 
 
+def normalize_company_name(name: str) -> str:
+    s = str(name or "").lower().strip()
+    s = re.sub(r"\bfy\s*\d{2,4}\s*[-/]?\s*\d{2,4}\b", "", s)
+    s = re.sub(r"\b(private\s+limited|pvt\.?\s*ltd\.?|limited|ltd\.?)\b", "", s)
+    s = re.sub(r"[^a-z0-9]+", " ", s).strip()
+    # Singularize simple trailing 's' on words (e.g. Konvertors -> konvertor)
+    return " ".join(w[:-1] if len(w) > 3 and w.endswith("s") else w for w in s.split())
+
+
 def main():
     parser = argparse.ArgumentParser(description="Incremental non-destructive Gantt data sync")
     parser.add_argument("--dry-run", action="store_true", help="Report counts only without writing")
@@ -144,6 +153,14 @@ def main():
             new_cid = nr.get("client_id")
             if old_cid and new_cid and old_cid not in client_to_company:
                 client_to_company[old_cid] = new_cid
+
+    # 3. Normalized company name fallback (handles FY suffixes / Pvt Ltd / plurals dynamically)
+    by_norm = {normalize_company_name(c["name"]): c["id"] for c in new_companies if c.get("name")}
+    for c in old_clients:
+        if c["id"] not in client_to_company:
+            norm = normalize_company_name(c.get("name", ""))
+            if norm in by_norm:
+                client_to_company[c["id"]] = by_norm[norm]
 
     for c in old_clients:
         if c["id"] not in client_to_company:
