@@ -1,0 +1,14 @@
+# Sensitive & non-runtime files excluded from Vercel uploads
+.env
+.env.*
+config.local.json
+public/gantt/config.local.json
+public/gantt/pages/config.local.json
+legacy_gantt_archive/
+*.py
+*.sql
+*.csv
+*.xlsx
+*.zip
+*.ps1
+scratch_*

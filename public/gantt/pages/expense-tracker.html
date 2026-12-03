@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Expense Tracker - TBL Gantt Tracker</title>
+    <link rel="icon" type="image/png" href="../favicon.png">
+    <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    <link
+        href="https://fonts.googleapis.com/css2?family=Philosopher:wght@400;700&family=Inter:wght@300;400;600;700&display=swap"
+        rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/dompurify/3.0.6/purify.min.js"></script>
+    <script src="shared.js"></script>
+</head>
+
+<body class="admin-view">
+    <div id="collage-container" class="page-background-layer"></div>
+
+    <header class="app-header">
+        <div class="header-container">
+            <div class="logo-left" style="opacity: 0; transition: opacity 0.3s ease;">
+                <img src="" alt="Client Logo">
+            </div>
+            <h1 class="header-title" style="opacity: 0; transition: opacity 0.3s ease;">Dashboard</h1>
+            <script>
+                (function() {
+                    const l = localStorage.getItem('selectedClientLogo');
+                    const p = localStorage.getItem('selectedProjectName');
+                    if (l) {
+                        const img = document.currentScript.parentElement.querySelector('.logo-left img');
+                        if (img) {
+                            img.src = l;
+                            img.style.maxHeight = '70px';
+                            img.style.objectFit = 'contain';
+                        }
+                    }
+                    if (p) {
+                        const title = document.currentScript.parentElement.querySelector('.header-title');
+                        if (title) title.innerText = p;
+                    }
+                    // Fast-restore collage background from cached client images
+                    try {
+                        const bgJson = localStorage.getItem('selectedClientBgImages');
+                        if (bgJson) {
+                            const urls = JSON.parse(bgJson);
+                            if (Array.isArray(urls) && urls.length > 0) {
+                                const container = document.getElementById('collage-container');
+                                if (container) {
+                                    const shuffled = [...urls].sort(() => 0.5 - Math.random());
+                                    for (let i = 0; i < 40; i++) {
+                                        const tile = document.createElement('div');
+                                        tile.className = 'bg-tile';
+                                        tile.style.backgroundImage = "url('" + shuffled[i % shuffled.length] + "')";
+                                        container.appendChild(tile);
+                                    }
+                                }
+                            }
+                        }
+                    } catch(e) {}
+                })();
+            </script>
+            <div class="header-right-controls">
+                <div id="user-profile" class="user-profile">
+                    <div class="user-avatar"><i class="fas fa-user-circle"></i></div>
+                    <div class="user-details" style="margin-right: 15px;">
+                        <span id="user-email" class="user-email">...</span>
+                        <span id="user-role" class="user-role">ADMIN</span>
+                    </div>
+                </div>
+                <div class="logo-right">
+                    <a href="https://www.tblservices.in/" target="_blank" rel="noopener noreferrer">
+                        <img src="../TBL header logo.png" alt="TBL Impact Anchor Logo">
+                    </a>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <div class="back-nav-bar">
+        <button class="btn-time-log-nav" onclick="window.location.href = 'admin.html'">
+            <i class="fas fa-arrow-left"></i> Back to Dashboard
+        </button>
+    </div>
+
+    <main class="main-content" style="opacity: 1;">
+        <div class="time-log-form-container">
+            <!-- Expense Form Card (Hidden by default) -->
+            <div class="form-card" id="expense-form-card" style="display: none;">
+                <div class="form-header" style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #e2e8f0; padding-bottom: 15px; margin-bottom: 20px;">
+                    <h2 style="margin: 0;"><i class="fas fa-file-invoice-dollar"></i> New Expense</h2>
+                    <button type="button" class="btn-close-form" onclick="expToggleExpenseForm()">
+                        <i class="fas fa-times"></i> Close Form
+                    </button>
+                </div>
+
+                <form id="expense-tracker-form">
+                    <div class="form-row">
+                        <div class="form-group full-width">
+                            <label>Project <span class="required">*</span></label>
+                            <select id="exp-project-select" required>
+
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="form-group-title">
+                        <i class="fas fa-info-circle"></i> Project Expense Information
+                    </div>
+
+                    <div class="form-row">
+                        <div class="form-group full-width">
+                            <label>Title <span class="required">*</span></label>
+                            <input type="text" id="exp-title" placeholder="Enter expense title..." required>
+                        </div>
+                    </div>
+
+                    <div class="form-group full-width">
+                        <label>Description</label>
+                        <textarea id="exp-description" rows="3" placeholder="Describe the expense detail..."></textarea>
+                    </div>
+
+                    <div class="form-group-title">
+                        <i class="fas fa-list-alt"></i> Expense Details
+                    </div>
+
+                    <div class="form-row col-2">
+                        <div class="form-group">
+                            <label>Expense Amount (INR) <span class="required">*</span></label>
+                            <div class="currency-input-wrapper">
+                                <span class="currency-symbol">â‚¹</span>
+                                <input type="number" step="0.01" id="exp-amount" placeholder="0.00" required>
+                            </div>
+                        </div>
+                        <div class="form-group">
+                            <label>Expense Date <span class="required">*</span></label>
+                            <input type="date" id="exp-date" required>
+                        </div>
+                    </div>
+
+                    <div class="form-row col-2">
+                        <div class="form-group">
+                            <label>Category <span class="required">*</span></label>
+                            <div class="searchable-dropdown" style="display: flex; gap: 10px; flex-direction: column;">
+                                <input type="text" id="cat-search" placeholder="Search categories...">
+                                <select id="exp-category" required>
+                                    <option value="">-- Select Category --</option>
+                                    <option value="Travel">Travel</option>
+                                    <option value="Food">Food</option>
+                                    <option value="Stationery">Stationery</option>
+                                    <option value="Print & Xerox">Print & Xerox</option>
+                                    <option value="Accommodation">Accommodation</option>
+                                    <option value="Software">Software</option>
+                                    <option value="Miscellaneous">Miscellaneous</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="form-group">
+                            <label>Owner <span class="required">*</span></label>
+                            <select id="exp-owner" required>
+                                <option value="tukaram munde">tukaram munde</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="form-row col-2">
+                        <div class="form-group" style="padding-top: 30px;">
+                            <div class="checkbox-card" onclick="document.getElementById('exp-reimbursable').click()">
+                                <input type="checkbox" id="exp-reimbursable" onclick="event.stopPropagation()">
+                                <label style="margin: 0; cursor: pointer; flex: 1;"
+                                    onclick="event.stopPropagation(); document.getElementById('exp-reimbursable').click()">Reimbursable</label>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="form-group full-width">
+                        <label>Receipt URL</label>
+                        <input type="url" id="exp-url" placeholder="https://example.com/receipt.pdf">
+                    </div>
+
+                    <div class="form-actions">
+                        <button type="submit" class="btn-save-log" style="background: #2AB8A3;">Save Expense
+                            Record</button>
+                    </div>
+                </form>
+            </div>
+
+            <!-- Expenses List Card -->
+            <div class="logs-list-card">
+                <style>
+                    @media (max-width: 768px) {
+                        .header-actions {
+                            flex-direction: column !important;
+                            width: 100% !important;
+                            gap: 15px !important;
+                        }
+                        .header-actions .filter-group {
+                            width: 100% !important;
+                            justify-content: center !important;
+                        }
+                        .header-actions .btn-time-log-nav {
+                            width: 100% !important;
+                            justify-content: center !important;
+                        }
+                    }
+                </style>
+                <div class="form-header" style="display: flex; justify-content: space-between; align-items: center;">
+                    <h2><i class="fas fa-wallet"></i> Recent Expenses</h2>
+                    <div class="header-actions" style="display: flex; gap: 15px; align-items: center; flex-wrap: wrap;">
+                        <div class="filter-group" style="display: flex; align-items: center; gap: 8px;">
+                            <label style="font-size: 0.9rem; font-weight: 600; color: #64748b;">Filter by Owner:</label>
+                            <select id="owner-filter" class="premium-filter-select">
+                                <option value="">All Owners</option>
+                            </select>
+                        </div>
+                        <button class="btn-time-log-nav" style="background: #2AB8A3; padding: 8px 20px; font-size: 0.9rem;"
+                            onclick="expToggleExpenseForm()">
+                            <i class="fas fa-plus"></i> Add Expense
+                        </button>
+                    </div>
+                </div>
+                <div class="logs-table-wrapper">
+                    <table class="detailed-table">
+                        <thead>
+                            <tr>
+                                <th>Date</th>
+                                <th>Project</th>
+                                <th>Title</th>
+                                <th>Category</th>
+                                <th>Amount (INR)</th>
+                                <th>Owner</th>
+                                <th>Reimb.</th>
+                                <th>Notes</th>
+                                <th>URL</th>
+                                <th>Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody id="expenses-body">
+                            <!-- Populated via JS -->
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <div id="save-indicator" class="save-indicator">Expense Saved!</div>
+
+    <script src="expense-tracker-logic.js"></script>
+</body>
+
+</html>

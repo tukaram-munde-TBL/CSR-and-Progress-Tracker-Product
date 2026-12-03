@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Time Log - TBL Gantt Tracker</title>
+    <link rel="icon" type="image/png" href="../favicon.png">
+    <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    <link
+        href="https://fonts.googleapis.com/css2?family=Philosopher:wght@400;700&family=Inter:wght@300;400;600;700&display=swap"
+        rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/dompurify/3.0.6/purify.min.js"></script>
+    <script src="shared.js"></script>
+</head>
+
+<body class="admin-view">
+    <div id="collage-container" class="page-background-layer"></div>
+
+    <header class="app-header">
+        <div class="header-container">
+            <div class="logo-left" style="opacity: 0; transition: opacity 0.3s ease;">
+                <img src="" alt="Client Logo">
+            </div>
+            <h1 class="header-title" style="opacity: 0; transition: opacity 0.3s ease;">Dashboard</h1>
+            <script>
+                (function() {
+                    const l = localStorage.getItem('selectedClientLogo');
+                    const p = localStorage.getItem('selectedProjectName');
+                    if (l) {
+                        const img = document.currentScript.parentElement.querySelector('.logo-left img');
+                        if (img) {
+                            img.src = l;
+                            img.style.maxHeight = '70px';
+                            img.style.objectFit = 'contain';
+                        }
+                    }
+                    if (p) {
+                        const title = document.currentScript.parentElement.querySelector('.header-title');
+                        if (title) title.innerText = p;
+                    }
+                    // Fast-restore collage background from cached client images
+                    try {
+                        const bgJson = localStorage.getItem('selectedClientBgImages');
+                        if (bgJson) {
+                            const urls = JSON.parse(bgJson);
+                            if (Array.isArray(urls) && urls.length > 0) {
+                                const container = document.getElementById('collage-container');
+                                if (container) {
+                                    const shuffled = [...urls].sort(() => 0.5 - Math.random());
+                                    for (let i = 0; i < 40; i++) {
+                                        const tile = document.createElement('div');
+                                        tile.className = 'bg-tile';
+                                        tile.style.backgroundImage = "url('" + shuffled[i % shuffled.length] + "')";
+                                        container.appendChild(tile);
+                                    }
+                                }
+                            }
+                        }
+                    } catch(e) {}
+                })();
+            </script>
+            <div class="header-right-controls">
+                <div id="user-profile" class="user-profile">
+                    <div class="user-avatar"><i class="fas fa-user-circle"></i></div>
+                    <div class="user-details" style="margin-right: 15px;">
+                        <span id="user-email" class="user-email">...</span>
+                        <span id="user-role" class="user-role">ADMIN</span>
+                    </div>
+                </div>
+                <div class="logo-right">
+                    <a href="https://www.tblservices.in/" target="_blank" rel="noopener noreferrer">
+                        <img src="../TBL header logo.png" alt="TBL Impact Anchor Logo">
+                    </a>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <div class="back-nav-bar">
+        <button class="btn-time-log-nav" onclick="window.location.href = 'admin.html'">
+            <i class="fas fa-arrow-left"></i> Back to Dashboard
+        </button>
+    </div>
+
+    <main class="main-content" style="opacity: 1;">
+        <div class="time-log-form-container">
+            <!-- Form Card (Hidden by default) -->
+            <div class="form-card" id="time-log-form-card" style="display: none;">
+                <div class="form-header" style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #e2e8f0; padding-bottom: 15px; margin-bottom: 20px;">
+                    <h2 style="margin: 0;"><i class="fas fa-calendar-plus"></i> Log Activity</h2>
+                    <button type="button" class="btn-close-form" onclick="tlToggleTimeLogForm()">
+                        <i class="fas fa-times"></i> Close Form
+                    </button>
+                </div>
+
+                <form id="time-log-form">
+                    <div class="form-row">
+                        <div class="form-group full-width">
+                            <label>Phase <span class="required">*</span></label>
+                            <select id="project-select" required>
+                                <option value="">-- Select Phase --</option>
+                                <!-- Dynamic phases will be added here -->
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="form-row">
+                        <div class="form-group full-width">
+                            <label>Tasks / Issues <span class="required">*</span></label>
+                            <div id="task-input-container">
+                                <select id="task-select" required style="width: 100%;">
+                                    <option value="">-- Select Task --</option>
+                                </select>
+                            </div>
+                            <button type="button" class="btn-text" id="btn-general-log" style="margin-top: 10px;">Enter
+                                General Log</button>
+                        </div>
+                    </div>
+
+                    <div class="form-section-title">
+                        <i class="fas fa-chevron-down"></i> Time Log Information
+                    </div>
+
+                    <div class="form-row col-2">
+                        <div class="form-group">
+                            <label>Date <span class="required">*</span></label>
+                            <input type="date" id="log-date" required>
+                        </div>
+                        <div class="form-group">
+                            <label>User(s) <span class="required">*</span></label>
+                            <div class="custom-multiselect" id="user-multiselect">
+                                <div class="multiselect-header" id="multiselect-trigger">
+                                    <span id="selected-users-text">Select User(s)</span>
+                                    <i class="fas fa-chevron-down"></i>
+                                </div>
+                                <div class="multiselect-options" id="user-options-container">
+                                    <!-- Populated via JS -->
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="form-row col-2">
+                        <div class="form-group">
+                            <label>Daily Log (Hours) <span class="required">*</span></label>
+                            <input type="number" step="0.5" id="log-hours" placeholder="0.00" required>
+                        </div>
+                        <div class="form-group">
+                            <label>Billing Type</label>
+                            <select id="billing-type">
+                                <option value="Billable">Billable</option>
+                                <option value="Non-Billable">Non-Billable</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="form-group full-width">
+                        <label>Notes</label>
+                        <textarea id="log-notes" rows="4" placeholder="Describe the activity..."></textarea>
+                    </div>
+
+                    <div class="form-actions">
+                        <button type="submit" class="btn-save-log">Save Time Entry</button>
+                    </div>
+                </form>
+            </div>
+
+            <div class="logs-list-card">
+                <style>
+                    @media (max-width: 768px) {
+                        .header-actions {
+                            flex-direction: column !important;
+                            width: 100% !important;
+                            gap: 15px !important;
+                        }
+                        .header-actions .filter-group {
+                            width: 100% !important;
+                            justify-content: center !important;
+                        }
+                        .header-actions .btn-time-log-nav {
+                            width: 100% !important;
+                            justify-content: center !important;
+                        }
+                    }
+                </style>
+                <div class="form-header" style="display: flex; justify-content: space-between; align-items: center;">
+                    <h2><i class="fas fa-list"></i> Recent Logs</h2>
+                    <div class="header-actions" style="display: flex; gap: 15px; align-items: center; flex-wrap: wrap;">
+                        <div class="filter-group" style="display: flex; align-items: center; gap: 8px;">
+                            <label style="font-size: 0.9rem; font-weight: 600; color: #64748b;">Filter by User:</label>
+                            <select id="user-filter" class="premium-filter-select">
+                                <option value="">All Users</option>
+                            </select>
+                        </div>
+                        <button class="btn-time-log-nav" style="padding: 8px 20px; font-size: 0.9rem;"
+                            onclick="tlToggleTimeLogForm()">
+                            <i class="fas fa-plus"></i> Add Time Log
+                        </button>
+                    </div>
+                </div>
+                <div class="logs-table-wrapper">
+                    <table class="detailed-table">
+                        <thead>
+                            <tr>
+                                <th>Date</th>
+                                <th>User</th>
+                                <th>Phase</th>
+                                <th>Task/Activity</th>
+                                <th>Hours</th>
+                                <th>Billing Type</th>
+                                <th>Notes</th>
+                                <th>Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody id="logs-body">
+                            <!-- Populated via JS -->
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <div id="save-indicator" class="save-indicator">Saved Successfully!</div>
+
+    <script src="time-log-logic.js"></script>
+</body>
+
+</html>

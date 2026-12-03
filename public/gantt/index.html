@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <title>Redirecting...</title>
+    <link rel="icon" type="image/png" href="favicon.png">
+</head>
+
+<body>
+    <p>Redirecting to <a href="../">dashboard</a>...</p>
+    <script>
+        // CRITICAL: Check for auth tokens BEFORE any other logic
+        (function () {
+            const url = window.location.href;
+            const isAuthFlow = url.includes('access_token=') ||
+                url.includes('type=invite') ||
+                url.includes('type=recovery') ||
+                url.includes('type=signup') ||
+                url.includes('recovery_token=') ||
+                url.includes('code='); // Added support for PKCE
+
+            if (isAuthFlow) {
+                // Determine the correct path to create-password.html
+                const params = window.location.search + window.location.hash;
+                window.location.replace("pages/create-password.html" + params);
+            } else {
+                window.location.replace("../");
+            }
+        })();
+    </script>
+</body>
+
+</html>

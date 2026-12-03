@@ -1,0 +1,434 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Geographical Presence Map</title>
+    
+    <!-- Leaflet & Clustering CSS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+    <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.4.1/dist/MarkerCluster.css" />
+    <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.4.1/dist/MarkerCluster.Default.css" />
+    <!-- FontAwesome -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- Supabase JS -->
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+
+    <style>
+        body, html {
+            margin: 0;
+            padding: 0;
+            height: 100%;
+            width: 100%;
+            background: #f8fafc;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            overflow: hidden;
+        }
+        #rim-map {
+            width: 100%;
+            height: 100%;
+            z-index: 1;
+        }
+        .loading-overlay {
+            position: fixed;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background: rgba(255,255,255,0.95);
+            z-index: 1000;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.5rem;
+            color: #1e3a8a;
+            font-weight: bold;
+        }
+        .rim-tooltip { 
+            padding: 10px 14px; 
+            border-radius: 8px; 
+            box-shadow: 0 4px 15px rgba(0,0,0,0.15); 
+            border: 1px solid #e2e8f0; 
+        }
+        .info.legend {
+            background: rgba(255,255,255,0.95);
+            padding: 12px 16px;
+            border-radius: 12px;
+            box-shadow: 0 4px 20px rgba(0,0,0,0.15);
+            font-size: 0.85rem;
+            line-height: 1.4;
+            color: #334155;
+            cursor: pointer;
+            backdrop-filter: blur(8px);
+            border: 1px solid rgba(255,255,255,0.5);
+            min-width: 180px;
+        }
+        .legend-item:hover {
+            opacity: 1 !important;
+        }
+        /* Custom cluster styling matching original theme */
+        .marker-cluster-small { background-color: rgba(16, 185, 129, 0.6); }
+        .marker-cluster-small div { background-color: rgba(16, 185, 129, 0.9); color: white; }
+        .marker-cluster-medium { background-color: rgba(16, 185, 129, 0.6); }
+        .marker-cluster-medium div { background-color: rgba(16, 185, 129, 0.9); color: white; }
+        .marker-cluster-large { background-color: rgba(16, 185, 129, 0.6); }
+        .marker-cluster-large div { background-color: rgba(16, 185, 129, 0.9); color: white; }
+        
+        .map-logo {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            z-index: 1000;
+            background: rgba(255, 255, 255, 0.95);
+            padding: 10px 20px;
+            border-radius: 12px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.1);
+            backdrop-filter: blur(8px);
+            border: 1px solid rgba(255,255,255,0.5);
+            /* Optional: if leaflet top-left controls are there, move this right or bottom.
+               Leaflet zoom controls are top-left by default. Let's place logo top-right. */
+        }
+        
+        /* Adjusting position to top-right to avoid Leaflet zoom controls which are top-left */
+        .map-logo {
+            left: auto;
+            right: 20px;
+            display: none; /* Hide initially during load */
+        }
+
+        .map-logo img {
+            height: 45px;
+            display: block;
+        }
+
+        .map-view-toggle {
+            background: rgba(255, 255, 255, 0.95);
+            padding: 4px;
+            border-radius: 8px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.1);
+            backdrop-filter: blur(8px);
+            border: 1px solid rgba(255,255,255,0.5);
+            display: none; /* Hide initially during load */
+            gap: 4px;
+            margin-bottom: 10px !important;
+            margin-left: 10px !important;
+            clear: both;
+        }
+        
+        .map-view-btn {
+            background: transparent;
+            border: none;
+            padding: 8px 16px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-weight: 600;
+            color: #64748b;
+            transition: all 0.2s;
+            font-size: 0.9rem;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+        
+        .map-view-btn.active {
+            background: #e0f2fe;
+            color: #0369a1;
+        }
+        
+        .map-view-btn:hover:not(.active) {
+            background: #f1f5f9;
+        }
+    </style>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/dompurify/3.0.6/purify.min.js"></script>
+</head>
+<body>
+    <div id="loading" class="loading-overlay" style="flex-direction: column;">
+        <img src="../verrayatan-logo-600x150.png (1).png" alt="Veerayatan Logo" style="height: 60px; margin-bottom: 20px;">
+        <div>Loading Interactive Map...</div>
+    </div>
+    
+    <div class="map-logo">
+        <img src="../verrayatan-logo-600x150.png (1).png" alt="Veerayatan Logo">
+    </div>
+
+    <div id="rim-map"></div>
+
+    <!-- Leaflet & Clustering JS -->
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+    <script src="https://unpkg.com/leaflet.markercluster@1.4.1/dist/leaflet.markercluster.js"></script>
+    
+    <script>
+        document.addEventListener('DOMContentLoaded', async () => {
+            let cfg = null;
+            
+            // Try fetching local config first
+            try {
+                const res = await fetch('./config.local.json');
+                if (res.ok) cfg = await res.json();
+            } catch (e) {
+                console.warn('Local config not found, trying production API...');
+            }
+
+            // Fallback to production API if local config is missing
+            if (!cfg) {
+                try {
+                    const res = await fetch('/api/config');
+                    if (res.ok) cfg = await res.json();
+                } catch (e) {
+                    console.error('Production config API not found.');
+                }
+            }
+
+            if (!cfg || !cfg.url || !cfg.anonKey) {
+                document.getElementById('loading').innerHTML = '<span style="color:red">Error: Could not load configuration.</span>';
+                return;
+            }
+
+            let sanitizedUrl = cfg.url.trim().replace(/\/$/, "");
+            if (sanitizedUrl.endsWith("/rest/v1")) sanitizedUrl = sanitizedUrl.replace("/rest/v1", "");
+
+            const supabase = window.supabase.createClient(sanitizedUrl, cfg.anonKey);
+            const urlParams = new URLSearchParams(window.location.search);
+            let clientId = urlParams.get('client_id');
+            const clientName = urlParams.get('client');
+
+            var rimMap = null;
+            var rimMarkers = null;
+            var rimRawData = [];
+            var rimCurrentFilter = { type: null, value: null };
+
+            // Initialize Map (Default to Global view)
+            rimMap = L.map('rim-map', { zoomControl: true, scrollWheelZoom: true }).setView([20, 0], 2);
+            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                maxZoom: 18,
+                attribution: '&copy; OpenStreetMap contributors'
+            }).addTo(rimMap);
+            
+            // Initialize Cluster Group
+            rimMarkers = L.markerClusterGroup({
+                maxClusterRadius: 35,
+                spiderfyOnMaxZoom: true,
+                showCoverageOnHover: false,
+                zoomToBoundsOnClick: true
+            }).addTo(rimMap);
+            
+            // Initialize Legend
+            var legend = L.control({position: 'bottomleft'});
+            legend.onAdd = function (map) {
+                var div = L.DomUtil.create('div', 'info legend');
+                div.id = 'rim-legend-content';
+                div.innerHTML = '<div style="color:#64748b;font-style:italic;">Loading data...</div>';
+                L.DomEvent.disableClickPropagation(div);
+                return div;
+            };
+            legend.addTo(rimMap);
+
+            var viewToggleControl = L.control({position: 'bottomleft'});
+            viewToggleControl.onAdd = function (map) {
+                var div = L.DomUtil.create('div', 'map-view-toggle');
+                div.innerHTML = `
+                    <button class="map-view-btn" onclick="setMapView('india')"><i class="fas fa-map-pin"></i> India</button>
+                    <button class="map-view-btn active" onclick="setMapView('global')"><i class="fas fa-globe"></i> Global</button>
+                `;
+                L.DomEvent.disableClickPropagation(div);
+                return div;
+            };
+            viewToggleControl.addTo(rimMap);
+
+            window.setMapView = function(view) {
+                const btns = document.querySelectorAll('.map-view-btn');
+                btns.forEach(b => b.classList.remove('active'));
+                
+                if (view === 'india') {
+                    btns[0].classList.add('active');
+                    let indiaBounds = L.latLngBounds();
+                    let hasIndiaMarkers = false;
+                    rimRawData.forEach(m => {
+                        // Rough bounding box for India
+                        if (m.latitude >= 6.5 && m.latitude <= 35.5 && m.longitude >= 68.0 && m.longitude <= 97.5) {
+                            indiaBounds.extend([m.latitude, m.longitude]);
+                            hasIndiaMarkers = true;
+                        }
+                    });
+                    if (hasIndiaMarkers) {
+                        rimMap.flyToBounds(indiaBounds, { padding: [40, 40], duration: 0.5 });
+                    } else {
+                        rimMap.flyToBounds([[8.0, 68.0], [35.0, 97.0]], { padding: [20, 20], duration: 0.5 });
+                    }
+                } else {
+                    btns[1].classList.add('active');
+                    if (rimMarkers.getLayers().length > 0) {
+                        rimMap.flyToBounds(rimMarkers.getBounds(), { padding: [40, 40], maxZoom: 6, duration: 0.5 });
+                    } else {
+                        rimMap.flyTo([20, 0], 2, { duration: 0.5 });
+                    }
+                }
+            };
+
+            window.rimToggleFilter = function(type, value) {
+                if (rimCurrentFilter.type === type && rimCurrentFilter.value === value) {
+                    rimCurrentFilter = { type: null, value: null };
+                } else {
+                    rimCurrentFilter = { type: type, value: value };
+                }
+                updateLegend();
+                renderMarkers();
+            };
+
+            function updateLegend() {
+                var legendDiv = document.getElementById('rim-legend-content');
+                if (!legendDiv) return;
+                
+                if (rimRawData.length === 0) {
+                    legendDiv.innerHTML = '<div style="color:#64748b;font-style:italic;">No map data</div>';
+                    return;
+                }
+
+                var hasActive = false;
+                var hasPlanned = false;
+                var cats = {};
+
+                rimRawData.forEach(function(m) {
+                    var isPlanned = (m.since && (m.since.toLowerCase().includes('plan') || m.since.toLowerCase().includes('upcoming') || m.since.toLowerCase().includes('construction')));
+                    if (isPlanned) hasPlanned = true; else hasActive = true;
+
+                    var rawCat = (m.type_category || 'Other').trim();
+                    var lowerCat = rawCat.toLowerCase();
+                    
+                    var normId = 'other';
+                    var icon = 'fa-star';
+                    if (lowerCat.includes('shiksha') || lowerCat.includes('education')) { normId = 'shiksha'; icon = 'fa-book'; }
+                    else if (lowerCat.includes('seva') || lowerCat.includes('service') || lowerCat.includes('health') || lowerCat.includes('medical')) { normId = 'seva'; icon = 'fa-hand-holding-heart'; }
+                    else if (lowerCat.includes('sadhana') || lowerCat.includes('spirit')) { normId = 'sadhana'; icon = 'fa-praying-hands'; }
+                    else if (lowerCat) { normId = rawCat.replace(/[^a-zA-Z0-9]/g, '').toLowerCase() || 'other'; }
+                    
+                    if (!cats[normId]) {
+                        cats[normId] = { name: rawCat || 'Other', icon: icon, id: normId };
+                    }
+                });
+
+                var html = '<div style="color:#64748b;font-size:0.75rem;margin-bottom:8px;font-style:italic;">(Click items below to filter)</div>';
+                
+                if (hasActive || hasPlanned) {
+                    html += '<b style="color:#0f172a;font-size:0.9rem;display:block;margin-bottom:6px;">Status</b>';
+                    if (hasActive) {
+                        var op = (rimCurrentFilter.type === 'status' && rimCurrentFilter.value === 'active') || !rimCurrentFilter.type ? '1' : '0.4';
+                        var fw = (rimCurrentFilter.type === 'status' && rimCurrentFilter.value === 'active') ? 'bold' : 'normal';
+                        html += '<div class="legend-item" onclick="window.rimToggleFilter(\'status\', \'active\')" style="display:flex;align-items:center;gap:8px;margin-bottom:5px;transition:all 0.2s;opacity:'+op+';font-weight:'+fw+';"><i style="background:#10b981; width:12px; height:12px; border-radius:50%; border:2px solid #fff; box-shadow:0 1px 4px rgba(0,0,0,0.3);"></i> Active / Existing</div>';
+                    }
+                    if (hasPlanned) {
+                        var op = (rimCurrentFilter.type === 'status' && rimCurrentFilter.value === 'planned') || !rimCurrentFilter.type ? '1' : '0.4';
+                        var fw = (rimCurrentFilter.type === 'status' && rimCurrentFilter.value === 'planned') ? 'bold' : 'normal';
+                        html += '<div class="legend-item" onclick="window.rimToggleFilter(\'status\', \'planned\')" style="display:flex;align-items:center;gap:8px;margin-bottom:5px;transition:all 0.2s;opacity:'+op+';font-weight:'+fw+';"><i style="background:#f59e0b; width:12px; height:12px; border-radius:50%; border:2px solid #fff; box-shadow:0 1px 4px rgba(0,0,0,0.3);"></i> Planned / Upcoming</div>';
+                    }
+                    html += '<hr style="margin:10px 0; border:0; border-top:1px solid #e2e8f0;">';
+                }
+
+                function escHtml(str) {
+                    if (str === null || str === undefined) return '';
+                    return String(str)
+                        .replace(/&/g, '&amp;')
+                        .replace(/</g, '&lt;')
+                        .replace(/>/g, '&gt;')
+                        .replace(/"/g, '&quot;')
+                        .replace(/'/g, '&#39;');
+                }
+
+                html += '<b style="color:#0f172a;font-size:0.9rem;display:block;margin-bottom:6px;">Category</b>';
+                Object.values(cats).forEach(function(c) {
+                    var op = (rimCurrentFilter.type === 'category' && rimCurrentFilter.value === c.id) || !rimCurrentFilter.type ? '1' : '0.4';
+                    var fw = (rimCurrentFilter.type === 'category' && rimCurrentFilter.value === c.id) ? 'bold' : 'normal';
+                    html += '<div class="legend-item" onclick="window.rimToggleFilter(\'category\', \'' + escHtml(c.id) + '\')" style="display:flex;align-items:center;gap:8px;margin-bottom:5px;transition:all 0.2s;opacity:'+op+';font-weight:'+fw+';"><div style="width:20px;text-align:center;"><i class="fas ' + escHtml(c.icon) + '" style="color:#64748b; font-size:0.9rem;"></i></div> ' + escHtml(c.name) + '</div>';
+                });
+                
+                legendDiv.innerHTML = html;
+            }
+
+            function renderMarkers() {
+                rimMarkers.clearLayers();
+                rimRawData.forEach(function(m) {
+                    var isPlanned = (m.since && (m.since.toLowerCase().includes('plan') || m.since.toLowerCase().includes('upcoming') || m.since.toLowerCase().includes('construction')));
+                    var statusValue = isPlanned ? 'planned' : 'active';
+                    
+                    var rawCat = (m.type_category || 'Other').trim();
+                    var lowerCat = rawCat.toLowerCase();
+                    
+                    var typeValue = 'other';
+                    var iconClass = 'fa-star';
+                    if (lowerCat.includes('shiksha') || lowerCat.includes('education')) { typeValue = 'shiksha'; iconClass = 'fa-book'; }
+                    else if (lowerCat.includes('seva') || lowerCat.includes('service') || lowerCat.includes('health') || lowerCat.includes('medical')) { typeValue = 'seva'; iconClass = 'fa-hand-holding-heart'; }
+                    else if (lowerCat.includes('sadhana') || lowerCat.includes('spirit')) { typeValue = 'sadhana'; iconClass = 'fa-praying-hands'; }
+                    else if (lowerCat) { typeValue = rawCat.replace(/[^a-zA-Z0-9]/g, '').toLowerCase() || 'other'; iconClass = 'fa-star'; }
+
+                    if (rimCurrentFilter.type === 'status' && rimCurrentFilter.value !== statusValue) return;
+                    if (rimCurrentFilter.type === 'category' && rimCurrentFilter.value !== typeValue) return;
+
+                    var bgColor = isPlanned ? '#f59e0b' : '#10b981';
+                    if (m.entity_type === 'member') { bgColor = '#3b82f6'; iconClass = 'fa-user'; }
+
+                    var customIcon = L.divIcon({
+                        className: 'custom-map-icon',
+                        html: '<div style="background-color:' + bgColor + '; width:32px; height:32px; border-radius:50%; border:2.5px solid #fff; box-shadow:0 3px 8px rgba(0,0,0,0.3); display:flex; justify-content:center; align-items:center; color:#fff; font-size:14px;"><i class="fas ' + iconClass + '"></i></div>',
+                        iconSize: [32, 32],
+                        iconAnchor: [16, 16]
+                    });
+
+                    function escPopup(str) {
+                        if (str === null || str === undefined) return '';
+                        return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+                    }
+                    var popup = '<div style="font-family:inherit;min-width:180px;">'
+                        + '<b style="color:#1e3a8a;font-size:1.1rem;line-height:1.2;display:block;margin-bottom:8px;">' + escPopup(m.program_name || m.name || '') + '</b>'
+                        + '<div style="margin-top:4px;font-size:.9rem;"><b>Location:</b> ' + escPopup(m.location_name || m.contact_or_address || 'N/A') + '</div>'
+                        + '<div style="margin-top:4px;font-size:.9rem;"><b>Type/Category:</b> ' + escPopup(m.type_category || m.role_or_type || m.entity_type || 'N/A') + '</div>'
+                        + (m.since ? '<div style="margin-top:4px;font-size:.9rem;"><b>Since/Status:</b> ' + escPopup(m.since) + '</div>' : '')
+                        + '</div>';
+                    
+                    var marker = L.marker([m.latitude, m.longitude], { icon: customIcon });
+                    marker.bindTooltip(popup, { direction: 'top', className: 'rim-tooltip', opacity: 0.98 });
+                    rimMarkers.addLayer(marker);
+                });
+
+                // Default to global view upon loading, bounding exactly to the markers
+                if (rimMarkers.getLayers().length > 0) {
+                    rimMap.fitBounds(rimMarkers.getBounds(), { padding: [40, 40], maxZoom: 6 });
+                } else {
+                    rimMap.setView([20, 0], 2);
+                }
+            }
+
+            try {
+                if (clientName && !clientId) {
+                    // Try to resolve client ID from name
+                    const { data: cData, error: cErr } = await supabase
+                        .from('companies')
+                        .select('id')
+                        .ilike('name', clientName.replace(/-/g, ' '))
+                        .maybeSingle();
+                    if (cData && cData.id) clientId = cData.id;
+                }
+
+                let query = supabase.from('gantt_map_markers').select('*');
+                if (clientId) query = query.eq('client_id', clientId);
+
+                const { data: markers, error } = await query;
+                if (error) throw error;
+
+                if (markers && markers.length > 0) {
+                    rimRawData = markers;
+                    updateLegend();
+                    renderMarkers();
+                } else {
+                    document.getElementById('rim-legend-content').innerHTML = '<div style="color:#ef4444;font-weight:bold;">No map data found.</div>';
+                }
+            } catch (err) {
+                console.error("Map Error:", err);
+                document.getElementById('rim-legend-content').innerHTML = '<div style="color:#ef4444;font-weight:bold;">Error loading data</div>';
+            } finally {
+                document.getElementById('loading').style.display = 'none';
+                const cornerLogo = document.querySelector('.map-logo');
+                if (cornerLogo) cornerLogo.style.display = 'block';
+                const viewToggle = document.querySelector('.map-view-toggle');
+                if (viewToggle) viewToggle.style.display = 'flex';
+            }
+        });
+    </script>
+</body>
+</html>

@@ -1,0 +1,7 @@
+User-agent: *
+Allow: /
+Disallow: /admin/
+Disallow: /client/company/
+Disallow: /ngo/ngo/
+
+Sitemap: https://www.tblimpact.org/sitemap.xml

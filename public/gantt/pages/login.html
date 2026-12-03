@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Login TBL Gantt Tracker</title>
+    <link rel="icon" type="image/png" href="../favicon.png">
+    <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    <link href="https://fonts.googleapis.com/css2?family=Philosopher:wght@400;700&display=swap" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/dompurify/3.0.6/purify.min.js"></script>
+</head>
+
+<body class="login-page">
+    <!-- SPLASH SCREEN -->
+    <style>
+        @keyframes splashPulse {
+            0% { transform: scale(0.9); opacity: 0.8; }
+            50% { transform: scale(1.05); opacity: 1; }
+            100% { transform: scale(0.9); opacity: 0.8; }
+        }
+    </style>
+    <div id="splash-screen" style="position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; z-index: 99999; display: flex; justify-content: center; align-items: center; background: rgba(255,255,255,0.3); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); transition: opacity 0.8s ease-out; opacity: 1;">
+        <img src="../TBL header logo.png" alt="TBL Logo" style="height: 90px; animation: splashPulse 2s infinite ease-in-out;">
+    </div>
+
+    <div id="collage-container" class="page-background-layer"></div>
+
+    <div class="password-overlay">
+        <div class="password-modal auth-modal">
+            <div class="login-logo-container">
+                <img src="../TBL header logo.png" alt="TBL Logo"
+                    style="height: 50px; margin-bottom: 1rem;">
+            </div>
+            <h2><i class="fas fa-lock"></i> Account Access</h2>
+                        <p>Please log in to Access the Project</p>
+
+            <div class="password-input-group auth-group">
+                <input type="email" id="auth-email" placeholder="Email Address" required>
+                <div class="password-field-container">
+                    <input type="password" id="auth-password" placeholder="Password" required>
+                    <i class="fas fa-eye toggle-password" id="togglePassword"></i>
+                </div>
+                <button id="btn-login" class="btn-unlock">Login</button>
+            </div>
+            <p id="auth-error" class="password-error">Invalid credentials. Please try again.</p>
+
+            <div class="auth-footer">
+                <small>Anchored & Developed by TBL Consultancy Services</small>
+            </div>
+        </div>
+    </div>
+
+    <script src="shared.js"></script>
+    <script>
+        async function handleLogin() {
+            await window.supabaseClientReady; // wait for async Supabase init
+            const email = document.getElementById('auth-email').value;
+            const password = document.getElementById('auth-password').value;
+            const errorMsg = document.getElementById('auth-error');
+            const loginBtn = document.getElementById('btn-login');
+
+            if (!email || !password) {
+                errorMsg.innerText = "Please enter both email and password.";
+                errorMsg.style.display = 'block';
+                return;
+            }
+
+            loginBtn.innerText = 'Logging in...';
+            loginBtn.disabled = true;
+            errorMsg.style.display = 'none';
+
+            const { data, error } = await window.supabaseClient.auth.signInWithPassword({ email, password });
+            if (error) {
+                errorMsg.innerText = error.message;
+                errorMsg.style.display = 'block';
+                loginBtn.innerText = 'Login';
+                loginBtn.disabled = false;
+            } else {
+                // Successful login - check role and redirect
+                const { role } = await window.fetchUserRole(data.user.id);
+                window.location.href = ['admin', 'global_admin', 'project_admin'].includes(role) ? 'select-client.html' : 'client.html';
+            }
+        }
+
+        document.getElementById('btn-login').addEventListener('click', handleLogin);
+        document.addEventListener('keypress', (e) => {
+            if (e.key === 'Enter') handleLogin();
+        });
+
+        // Toggle password visibility
+        window.setupPasswordToggle('auth-password', 'togglePassword');
+
+        // If already logged in (standard session), redirect away
+        // Must await supabaseClientReady before the client is available
+        window.supabaseClientReady.then(async () => {
+            const { data: { session } } = await window.supabaseClient.auth.getSession();
+            if (session) {
+                const { role } = await window.fetchUserRole(session.user.id);
+                window.location.href = ['admin', 'global_admin', 'project_admin'].includes(role) ? 'select-client.html' : 'client.html';
+            }
+        });
+        // Splash Screen Logic
+        document.addEventListener('DOMContentLoaded', () => {
+            const splash = document.getElementById('splash-screen');
+            if (!sessionStorage.getItem('splashSeen')) {
+                // First time visit in this session
+                setTimeout(() => {
+                    splash.style.opacity = '0';
+                    setTimeout(() => {
+                        splash.style.display = 'none';
+                    }, 800); // wait for fade out
+                }, 2000); // show for 2 seconds
+                sessionStorage.setItem('splashSeen', 'true');
+            } else {
+                // Already seen in this session, hide immediately
+                splash.style.display = 'none';
+            }
+        });
+    </script>
+</body>
+
+</html>

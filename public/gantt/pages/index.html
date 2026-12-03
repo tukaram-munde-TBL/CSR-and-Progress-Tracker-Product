@@ -1,0 +1,393 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Gantt Chart - TBL Gantt Tracker</title>
+    <link rel="icon" type="image/png" href="../favicon.png">
+    <link href="https://fonts.googleapis.com/css2?family=Philosopher:ital,wght@0,400;0,700;1,400;1,700&display=swap"
+        rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link rel="stylesheet" href="style.css">
+    <!-- Supabase SDK -->
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/dompurify/3.0.6/purify.min.js"></script>
+</head>
+
+<body>
+    <!-- Auth Overlay -->
+    <div id="auth-overlay" class="password-overlay" style="display: none;">
+        <div class="password-modal auth-modal">
+            <h2><i class="fas fa-lock"></i> Account Access</h2>
+            <p>Please log in to Access your Dashboard</p>
+            <div class="password-input-group auth-group">
+                <input type="email" id="auth-email" placeholder="Email Address" />
+                <div class="password-field-container">
+                    <input type="password" id="auth-password" placeholder="Password" />
+                    <i class="fas fa-eye toggle-password" id="togglePassword"></i>
+                </div>
+                <button id="btn-login" class="btn-unlock">Login</button>
+            </div>
+            <p id="auth-error" class="password-error">Invalid credentials. Please try again.</p>
+        </div>
+    </div>
+
+    <!-- Header Section -->
+    <header class="app-header">
+        <div class="header-container">
+            <h1 class="header-title" style="opacity: 0; transition: opacity 0.3s ease;">Dashboard</h1>
+            <script>
+                (function() {
+                    const l = localStorage.getItem('selectedClientLogo');
+                    const p = localStorage.getItem('selectedProjectName');
+                    if (l) {
+                        const img = document.currentScript.parentElement.querySelector('.logo-left img');
+                        if (img) {
+                            img.src = l;
+                            img.style.maxHeight = '70px';
+                            img.style.objectFit = 'contain';
+                        }
+                    }
+                    if (p) {
+                        const title = document.currentScript.parentElement.querySelector('.header-title');
+                        if (title) title.innerText = p;
+                    }
+                })();
+            </script>
+            <div class="header-right-controls">
+                <!-- User Profile -->
+                <div id="user-profile" class="user-profile" style="display: none;">
+                    <div class="user-avatar"><i class="fas fa-user-circle"></i></div>
+                    <div class="user-details" style="margin-right: 15px;">
+                        <span id="user-email" class="user-email"></span>
+                        <span id="user-role" class="user-role"></span>
+                    </div>
+                    <button id="btn-login-logout-toggle" onclick="handleLogout()" class="btn-logout"
+                        style="border:none; padding:5px 10px; font-size:0.75rem; background:rgba(0,0,0,0.05); color: #333; height: auto;">
+                        <i class="fas fa-sign-out-alt"></i> Logout
+                    </button>
+                </div>
+                <div class="logo-right">
+                    <a href="https://www.tblservices.in/" target="_blank" rel="noopener noreferrer">
+                        <img src="../TBL header logo.png" alt="TBL Impact Anchor Logo">
+                    </a>
+                </div>
+            </div>
+        </div>
+    </header>
+    <div id="save-indicator" class="save-indicator">Changes saved successfully!</div>
+
+    <!-- Background Collage Wrapper -->
+    <div class="page-background-layer" id="collage-container"></div>
+
+    <main class="main-content">
+        <!-- Hero Section -->
+        <section class="hero-section" style="display: none;">
+            <div class="info-card blue-card">
+                <h3>Project Intent</h3>
+                <p>Loading project intent...</p>
+            </div>
+            <div class="info-card yellow-card">
+                <h3>Expected Outcome</h3>
+                <ul>
+                    <li>Loading expected outcomes...</li>
+                </ul>
+            </div>
+        </section>
+
+        <section class="dashboard-grid">
+            <div class="dashboard-top-row" style="display: flex; gap: 20px; align-items: stretch; margin-bottom: 1.5rem; flex-wrap: wrap;">
+                <!-- Overall Project Health Card -->
+                <div class="card overall-gauge-card" style="flex: 0 0 32%; min-width: 300px; margin-bottom: 0;">
+                <div class="section-header-row">
+                    <div class="gauge-hint"><i class="fas fa-info-circle"></i> Hover over indicators or legends for
+                        detailed timeline & completion insights</div>
+                    <h2 class="gauge-section-title">Overall Project Health</h2>
+                </div>
+                <div class="overall-progress-wrapper">
+                    <div class="gauges-container">
+                    <!-- Core Gauge -->
+                    <div class="gauge-main-display" style="display: flex; justify-content: center; gap: 2.25rem 120px; flex-wrap: wrap; width: 100%;">
+                        <div style="flex: 1; min-width: 250px; max-width: 250px; text-align: center;">
+                            <h3 style="font-size: 1.1rem; color: #1e3a8a; margin-bottom: 0px;">As per Contract Tasks</h3>
+                            <div class="needle-gauge" id="core-project-gauge" style="width: 100%;">
+                                <svg viewBox="-10 -5 220 120" class="needle-gauge-svg">
+                                    <defs>
+                                        <linearGradient id="core-gauge-grad-index" x1="0%" y1="0%" x2="100%" y2="0%">
+                                            <stop offset="0%" stop-color="#2AB8A3" />
+                                            <stop offset="100%" stop-color="#1E3A8A" />
+                                        </linearGradient>
+                                    </defs>
+                                    <path id="fill-core-pending" d="M 20 100 A 80 80 0 0 1 180 100" fill="none" stroke="#e6e9ee" stroke-width="12" stroke-linecap="round" />
+                                    <path id="fill-core-client-pending" d="M 20 100 A 80 80 0 0 1 180 100" fill="none" stroke="#3b82f6" stroke-width="12" stroke-linecap="round" stroke-dasharray="251.3" stroke-dashoffset="251.3" style="transition: stroke-dashoffset 1.5s ease" />
+                                    <path id="fill-core-progress" d="M 20 100 A 80 80 0 0 1 180 100" fill="none" stroke="#fec94c" stroke-width="12" stroke-linecap="round" stroke-dasharray="251.3" stroke-dashoffset="251.3" style="transition: stroke-dashoffset 1.5s ease" />
+                                    <path id="fill-core-completed" d="M 20 100 A 80 80 0 0 1 180 100" fill="none" stroke="url(#core-gauge-grad-index)" stroke-width="12" stroke-linecap="round" stroke-dasharray="251.3" stroke-dashoffset="251.3" style="transition: stroke-dashoffset 1.5s ease" />
+                                    
+                                    <text x="8" y="112" font-size="8.5" fill="#64748b" font-weight="700" text-anchor="middle">0%</text>
+                                    <text x="25" y="28" font-size="8.5" fill="#64748b" font-weight="700" text-anchor="middle">25%</text>
+                                    <text x="100" y="5" font-size="8.5" fill="#64748b" font-weight="700" text-anchor="middle">50%</text>
+                                    <text x="175" y="28" font-size="8.5" fill="#64748b" font-weight="700" text-anchor="middle">75%</text>
+                                    <text x="192" y="112" font-size="8.5" fill="#64748b" font-weight="700" text-anchor="middle">100%</text>
+                                    
+                                    <line id="needle-core-today" x1="100" y1="100" x2="100" y2="20" stroke="#ef4444" stroke-width="2.5" stroke-linecap="round" style="transform-origin: 100px 100px; transition: transform 1.5s ease;" />
+                                    <circle cx="100" cy="100" r="8" fill="#1e293b" />
+                                </svg>
+                            </div>
+                        </div>
+                        <div style="flex: 1; min-width: 250px; max-width: 250px; text-align: center;">
+                            <h3 style="font-size: 1.1rem; color: #1e3a8a; margin-bottom: 0px;">Add-on Tasks</h3>
+                            <div class="needle-gauge" id="addon-project-gauge" style="width: 100%;">
+                                <svg viewBox="-10 -5 220 120" class="needle-gauge-svg">
+                                    <defs>
+                                        <linearGradient id="addon-gauge-grad-index" x1="0%" y1="0%" x2="100%" y2="0%">
+                                            <stop offset="0%" stop-color="#2AB8A3" />
+                                            <stop offset="100%" stop-color="#1E3A8A" />
+                                        </linearGradient>
+                                    </defs>
+                                    <path id="fill-addon-pending" d="M 20 100 A 80 80 0 0 1 180 100" fill="none" stroke="#e6e9ee" stroke-width="12" stroke-linecap="round" />
+                                    <path id="fill-addon-client-pending" d="M 20 100 A 80 80 0 0 1 180 100" fill="none" stroke="#3b82f6" stroke-width="12" stroke-linecap="round" stroke-dasharray="251.3" stroke-dashoffset="251.3" style="transition: stroke-dashoffset 1.5s ease" />
+                                    <path id="fill-addon-progress" d="M 20 100 A 80 80 0 0 1 180 100" fill="none" stroke="#fec94c" stroke-width="12" stroke-linecap="round" stroke-dasharray="251.3" stroke-dashoffset="251.3" style="transition: stroke-dashoffset 1.5s ease" />
+                                    <path id="fill-addon-completed" d="M 20 100 A 80 80 0 0 1 180 100" fill="none" stroke="url(#addon-gauge-grad-index)" stroke-width="12" stroke-linecap="round" stroke-dasharray="251.3" stroke-dashoffset="251.3" style="transition: stroke-dashoffset 1.5s ease" />
+                                    
+                                    <text x="8" y="112" font-size="8.5" fill="#64748b" font-weight="700" text-anchor="middle">0%</text>
+                                    <text x="25" y="28" font-size="8.5" fill="#64748b" font-weight="700" text-anchor="middle">25%</text>
+                                    <text x="100" y="5" font-size="8.5" fill="#64748b" font-weight="700" text-anchor="middle">50%</text>
+                                    <text x="175" y="28" font-size="8.5" fill="#64748b" font-weight="700" text-anchor="middle">75%</text>
+                                    <text x="192" y="112" font-size="8.5" fill="#64748b" font-weight="700" text-anchor="middle">100%</text>
+                                    
+                                    <line id="needle-addon-today" x1="100" y1="100" x2="100" y2="20" stroke="#ef4444" stroke-width="2.5" stroke-linecap="round" style="transform-origin: 100px 100px; transition: transform 1.5s ease;" />
+                                    <circle cx="100" cy="100" r="8" fill="#1e293b" />
+                                </svg>
+                            </div>
+                        </div>
+                    </div>
+
+
+                    </div>
+                    <!-- Legend â€” horizontal flex, clean, no border -->
+                    <div style="display: flex; flex-wrap: wrap; justify-content: center; gap: 14px 20px; margin-top: 0.5rem;">
+                        <div style="display: flex; align-items: center; gap: 6px; font-size: 0.8rem; color: #475569; font-weight: 500;">
+                            <span style="width: 10px; height: 10px; border-radius: 50%; background: #ef4444; flex-shrink: 0;"></span>
+                            Time Elapsed (<span id="perc-today">0%</span>)
+                        </div>
+                        <div style="display: flex; align-items: center; gap: 6px; font-size: 0.8rem; color: #475569; font-weight: 500;">
+                            <span style="width: 10px; height: 10px; border-radius: 50%; background: #2AB8A3; flex-shrink: 0;"></span>
+                            Completed <span id="perc-completed">(0%)</span>
+                        </div>
+                        <div style="display: flex; align-items: center; gap: 6px; font-size: 0.8rem; color: #475569; font-weight: 500;">
+                            <span style="width: 10px; height: 10px; border-radius: 50%; background: #fec94c; flex-shrink: 0;"></span>
+                            In Progress <span id="perc-progress">(0%)</span>
+                        </div>
+                        <div class="legend-item" style="display: flex; align-items: center; gap: 6px; font-size: 0.8rem; color: #475569; font-weight: 500;">
+                            <span style="width: 10px; height: 10px; border-radius: 50%; background: #3b82f6; flex-shrink: 0;"></span>
+                            Client Pending <span id="perc-client-pending">(0%)</span>
+                        </div>
+                        <div class="legend-item" style="display: flex; align-items: center; gap: 6px; font-size: 0.8rem; color: #475569; font-weight: 500;">
+                            <span style="width: 10px; height: 10px; border-radius: 50%; background: #e6e9ee; border: 1px solid #cbd5e1; flex-shrink: 0;"></span>
+                            Pending <span id="perc-pending">(0%)</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Milestone Progress Card -->
+            <div class="card milestone-gauge-card" style="flex: 1; min-width: 500px; margin-bottom: 0;">
+                <div class="section-header-row mb-1">
+                    <div class="gauge-hint"><i class="fas fa-info-circle"></i> Hover over gauge charts for
+                        phase-specific activity metrics</div>
+                    <h2 class="gauge-section-title">Milestone Wise: Project Progress</h2>
+                    <div id="gauge-legend-container"></div>
+                </div>
+
+                <svg width="0" height="0" style="position: absolute;">
+                    <defs>
+                        <linearGradient id="gauge-gradient" x1="0%" y1="0%" x2="100%" y2="0%">
+                            <stop offset="0%" stop-color="#2AB8A3" />
+                            <stop offset="100%" stop-color="#0066CC" />
+                        </linearGradient>
+                    </defs>
+                </svg>
+
+                <div class="gauge-grid">
+                    <div class="gauge-item pos-top-2">
+                        <p class="gauge-title">Pre-engagement</p>
+                        <div class="svg-gauge-container" id="gauge-pre" style="--p: 0;">
+                            <svg class="half-gauge-svg" viewBox="0 0 100 55">
+                                <path d="M 10 50 A 40 40 0 0 1 90 50" fill="none" stroke="#e6e9ee" stroke-width="12" />
+                                <path class="gauge-progress" d="M 10 50 A 40 40 0 0 1 90 50" fill="none"
+                                    stroke-width="12" stroke-dasharray="125.66" />
+                            </svg>
+                            <span>0%</span>
+                        </div>
+                    </div>
+                    <div class="gauge-item pos-top-3">
+                        <p class="gauge-title">Kickoff</p>
+                        <div class="svg-gauge-container" id="gauge-kickoff" style="--p: 0;">
+                            <svg class="half-gauge-svg" viewBox="0 0 100 55">
+                                <path d="M 10 50 A 40 40 0 0 1 90 50" fill="none" stroke="#e6e9ee" stroke-width="12" />
+                                <path class="gauge-progress" d="M 10 50 A 40 40 0 0 1 90 50" fill="none"
+                                    stroke-width="12" stroke-dasharray="125.66" />
+                            </svg>
+                            <span>0%</span>
+                        </div>
+                    </div>
+                    <div class="gauge-item pos-bot-1">
+                        <p class="gauge-title">Discovery</p>
+                        <div class="svg-gauge-container" id="gauge-discovery" style="--p: 0;">
+                            <svg class="half-gauge-svg" viewBox="0 0 100 55">
+                                <path d="M 10 50 A 40 40 0 0 1 90 50" fill="none" stroke="#e6e9ee" stroke-width="12" />
+                                <path class="gauge-progress" d="M 10 50 A 40 40 0 0 1 90 50" fill="none"
+                                    stroke-width="12" stroke-dasharray="125.66" />
+                            </svg>
+                            <span>0%</span>
+                        </div>
+                    </div>
+                    <div class="gauge-item pos-bot-2">
+                        <p class="gauge-title">Diagnosis</p>
+                        <div class="svg-gauge-container" id="gauge-diagnosis" style="--p: 0;">
+                            <svg class="half-gauge-svg" viewBox="0 0 100 55">
+                                <path d="M 10 50 A 40 40 0 0 1 90 50" fill="none" stroke="#e6e9ee" stroke-width="12" />
+                                <path class="gauge-progress" d="M 10 50 A 40 40 0 0 1 90 50" fill="none"
+                                    stroke-width="12" stroke-dasharray="125.66" />
+                            </svg>
+                            <span>0%</span>
+                        </div>
+                    </div>
+                    <div class="gauge-item pos-bot-3">
+                        <p class="gauge-title">Design exploration</p>
+                        <div class="svg-gauge-container" id="gauge-design" style="--p: 0;">
+                            <svg class="half-gauge-svg" viewBox="0 0 100 55">
+                                <path d="M 10 50 A 40 40 0 0 1 90 50" fill="none" stroke="#e6e9ee" stroke-width="12" />
+                                <path class="gauge-progress" d="M 10 50 A 40 40 0 0 1 90 50" fill="none"
+                                    stroke-width="12" stroke-dasharray="125.66" />
+                            </svg>
+                            <span>0%</span>
+                        </div>
+                    </div>
+                    <div class="gauge-item pos-bot-4">
+                        <p class="gauge-title">Roadmap</p>
+                        <div class="svg-gauge-container" id="gauge-roadmap" style="--p: 0;">
+                            <svg class="half-gauge-svg" viewBox="0 0 100 55">
+                                <path d="M 10 50 A 40 40 0 0 1 90 50" fill="none" stroke="#e6e9ee" stroke-width="12" />
+                                <path class="gauge-progress" d="M 10 50 A 40 40 0 0 1 90 50" fill="none"
+                                    stroke-width="12" stroke-dasharray="125.66" />
+                            </svg>
+                            <span>0%</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            </div>
+        </section>
+
+        <div class="visual-gantt-container">
+            <div class="section-header-row">
+                <div class="gauge-hint"><i class="fas fa-info-circle"></i> Hover over activity bars for progress status
+                    and duration details</div>
+                <h2 class="gauge-section-title" style="color: var(--primary-blue); font-size: 2rem; font-weight: 700;">
+                    Timeline</h2>
+                <div id="vg-legend-container"></div>
+            </div>
+            <div class="vg-wrapper" id="gantt-wrapper"></div>
+        </div>
+
+        <!-- Detailed Table -->
+        <div class="gantt-container">
+            <h2 class="gauge-section-title">Detailed Project Journey</h2>
+            <div class="detailed-table-wrapper">
+                <table class="detailed-table">
+                    <thead>
+                        <tr>
+                            <th>Phase</th>
+                            <th>Sub-phase</th>
+                            <th>Task / Activity</th>
+                            <th>Description</th>
+                            <th>Owner</th>
+                            <th>Participants</th>
+                            <th>Output</th>
+                            <th>Start</th>
+                            <th>End</th>
+                            <th>Days</th>
+                            <th>Status</th>
+                        </tr>
+                    </thead>
+                    <tbody id="task-table-body"></tbody>
+                </table>
+            </div>
+        </div>
+    </main>
+
+    <footer class="app-footer">
+        <div class="footer-container">
+            <div class="footer-left">
+                <p>Anchored & Developed by</p>
+                <img src="../Relationship_Org_Chart__1_-removebg-preview.png" alt="TBL Logo" class="footer-logo">
+            </div>
+        </div>
+    </footer>
+
+    <script src="shared.js"></script>
+    <script src="dashboard-logic.js"></script>
+    <script>
+        async function handleAuthChange(session) {
+            const overlay = document.getElementById('auth-overlay');
+            const mainContent = document.querySelector('.main-content');
+            const userProfile = document.getElementById('user-profile');
+            const logoutBtn = document.getElementById('btn-logout');
+
+            if (session) {
+                const { role, name } = await fetchUserRole(session.user.id);
+                window.currentRole = role;
+                overlay.style.display = 'none';
+                if (mainContent) mainContent.style.opacity = '1';
+                logoutBtn.style.display = 'block';
+
+                document.getElementById('user-email').innerText = name || session.user.email;
+                document.getElementById('user-role').innerText = window.currentRole.toUpperCase();
+                userProfile.style.display = 'flex';
+
+                fetchTasks();
+                setupRealtime();
+            } else {
+                overlay.style.display = 'flex';
+                if (mainContent) mainContent.style.opacity = '0';
+                logoutBtn.style.display = 'none';
+                userProfile.style.display = 'none';
+            }
+        }
+
+        if (window.supabaseClient) {
+            window.supabaseClient.auth.getSession().then(({ data: { session } }) => {
+                if (session) handleAuthChange(session);
+            });
+            window.supabaseClient.auth.onAuthStateChange((event, session) => {
+                handleAuthChange(session);
+            });
+        }
+
+        document.getElementById('btn-login').onclick = async () => {
+            const email = document.getElementById('auth-email').value;
+            const password = document.getElementById('auth-password').value;
+            const errorMsg = document.getElementById('auth-error');
+            const { error } = await window.supabaseClient.auth.signInWithPassword({ email, password });
+            if (error) {
+                errorMsg.innerText = error.message;
+                errorMsg.style.display = 'block';
+            }
+        };
+
+        // Toggle password visibility
+        window.setupPasswordToggle('auth-password', 'togglePassword');
+
+        document.getElementById('btn-logout').onclick = async () => {
+            await window.supabaseClient.auth.signOut();
+            location.reload();
+        };
+
+        // Initialize Background
+        if (typeof renderCollage === 'function') renderCollage();
+    </script>
+</body>
+
+</html>
