@@ -36,15 +36,28 @@ def fetch_table(url, key, table):
         sys.exit(1)
         
     clean_base = clean_url(url)
-    req = urllib.request.Request(f"{clean_base}/rest/v1/{table}?select=*")
-    req.add_header("apikey", key)
-    req.add_header("Authorization", f"Bearer {key}")
-    try:
-        with urllib.request.urlopen(req) as response:
-            return json.loads(response.read().decode())
-    except Exception as e:
-        print(f"Warning: Could not fetch {table} from {url} (it may be empty). Error: {e}")
-        return []
+    all_rows = []
+    page_size = 1000
+    offset = 0
+    while True:
+        req = urllib.request.Request(f"{clean_base}/rest/v1/{table}?select=*")
+        req.add_header("apikey", key)
+        req.add_header("Authorization", f"Bearer {key}")
+        req.add_header("Range-Unit", "items")
+        req.add_header("Range", f"{offset}-{offset + page_size - 1}")
+        try:
+            with urllib.request.urlopen(req) as response:
+                batch = json.loads(response.read().decode())
+                if not batch:
+                    break
+                all_rows.extend(batch)
+                if len(batch) < page_size:
+                    break
+                offset += page_size
+        except Exception as e:
+            print(f"Warning: Could not fetch {table} from {url} (offset {offset}). Error: {e}")
+            break
+    return all_rows
 
 def delete_table(url, key, table):
     clean_base = clean_url(url)

@@ -403,7 +403,7 @@ async function tlFetchLogs(limit = null) {
     if (limit) {
         query = query.limit(limit);
     } else {
-        query = query.limit(50); // Sensible max for full view
+        query = query.limit(1000); // Full view loads up to 1000 logs cleanly
     }
 
     const { data, error } = await query;
