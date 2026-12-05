@@ -208,21 +208,21 @@ function updateHeaderProfile(user, role, fullName) {
     if (roleSpan) roleSpan.innerText = isAdminRole ? (role === 'admin' ? 'SUPER ADMIN' : role.toUpperCase().replace('_', ' ')) : role.toUpperCase();
     if (profileDiv) {
         profileDiv.style.display = 'flex';
-        if (!profileDiv.querySelector('.gantt-guide-btn')) {
-            const guideBtn = document.createElement('button');
-            guideBtn.type = 'button';
-            guideBtn.className = 'gantt-guide-btn';
-            guideBtn.title = 'Quick Guide: How to use Progress Tracker';
-            guideBtn.style.cssText = "border:1px solid #cbd5e1; padding:5px 10px; font-size:0.75rem; font-weight:600; font-family:'Philosopher', sans-serif; background:#f8fafc; color:#334155; height:auto; border-radius:4px; display:inline-flex; align-items:center; gap:4px; cursor:pointer; white-space:nowrap;";
-            guideBtn.innerHTML = '<span style="color:#004D99; font-weight:800;">?</span> Guide';
-            guideBtn.onclick = openGanttQuickGuide;
-            const logoutBtn = profileDiv.querySelector('.btn-logout:not(a)');
-            if (logoutBtn) {
-                profileDiv.insertBefore(guideBtn, logoutBtn);
-            } else {
-                profileDiv.appendChild(guideBtn);
-            }
-        }
+        const oldHeaderGuideBtn = profileDiv.querySelector('.gantt-guide-btn');
+        if (oldHeaderGuideBtn) oldHeaderGuideBtn.remove();
+    }
+
+    // Floating bottom-right Quick Guide pill (keeps top header uncluttered)
+    if (document.body && !document.getElementById('gantt-guide-floating-btn')) {
+        const guideBtn = document.createElement('button');
+        guideBtn.id = 'gantt-guide-floating-btn';
+        guideBtn.type = 'button';
+        guideBtn.className = 'gantt-guide-floating';
+        guideBtn.title = 'Quick Guide: How to use Progress Tracker';
+        guideBtn.setAttribute('aria-label', 'Open Progress Tracker Quick Guide');
+        guideBtn.innerHTML = '<span class="gantt-guide-floating-badge">?</span><span>Guide</span>';
+        guideBtn.onclick = openGanttQuickGuide;
+        document.body.appendChild(guideBtn);
     }
 }
 
