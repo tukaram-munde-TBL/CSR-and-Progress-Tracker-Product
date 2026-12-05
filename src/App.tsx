@@ -64,6 +64,7 @@ import WaitingAssignment from './pages/WaitingAssignment';
 //==============================================================================
 import { AuthProvider } from './contexts/AuthContext';
 import { CustomTooltipLink } from './components/CustomTooltip';
+import QuickGuideModal from './components/QuickGuideModal';
 
 import { useTabBadges } from './hooks/useTabBadges';
 
@@ -99,6 +100,7 @@ const AppContent: React.FC = () => {
     const navigate = useNavigate();
     const [isProfileMenuOpen, setIsProfileMenuOpen] = useState(false);
     const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+    const [isQuickGuideOpen, setIsQuickGuideOpen] = useState(false);
     const profileMenuRef = useRef<HTMLDivElement>(null);
 
     // Fetch badges
@@ -975,8 +977,8 @@ const AppContent: React.FC = () => {
                             <Link
                                 to="/client/gateway?switch=1"
                                 className="app-switcher-btn"
-                                title="App Switcher"
-                                aria-label="App Switcher"
+                                title="Switch between CSR Platform and Progress Tracker"
+                                aria-label="Switch between CSR Platform and Progress Tracker"
                             >
                                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
                                     <rect x="3" y="3" width="7" height="7"></rect>
@@ -984,10 +986,35 @@ const AppContent: React.FC = () => {
                                     <rect x="14" y="14" width="7" height="7"></rect>
                                     <rect x="3" y="14" width="7" height="7"></rect>
                                 </svg>
-                                <span className="app-switcher-text-full">App Switcher</span>
+                                <span className="app-switcher-text-full">
+                                    {userRole === 'client' && !isAdminOrigin ? 'Switch App' : 'App Switcher'}
+                                </span>
                                 <span className="app-switcher-text-short">Apps</span>
                             </Link>
                         )}
+                        <button
+                            type="button"
+                            onClick={() => setIsQuickGuideOpen(true)}
+                            title="Quick Guide: How this workspace works"
+                            aria-label="Open Quick Guide"
+                            style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '0.35rem',
+                                padding: '0.4rem 0.7rem',
+                                borderRadius: '9999px',
+                                border: '1px solid #cbd5e1',
+                                background: '#f8fafc',
+                                color: '#334155',
+                                fontSize: '0.8rem',
+                                fontWeight: 600,
+                                cursor: 'pointer',
+                                whiteSpace: 'nowrap'
+                            }}
+                        >
+                            <span aria-hidden="true" style={{ fontWeight: 800, color: '#219653' }}>?</span>
+                            <span className="app-switcher-text-full">Guide</span>
+                        </button>
                         {(userRole === 'client' && userProfile?.company_id) || (userRole === 'ngo' && userProfile?.ngo_id) ? (
                             <NotificationBell
                                 userRole={userRole as 'client' | 'ngo'}
@@ -1197,6 +1224,13 @@ const AppContent: React.FC = () => {
                 </main>
             </div>
         </div>
+        <QuickGuideModal
+            isOpen={isQuickGuideOpen}
+            onClose={() => setIsQuickGuideOpen(false)}
+            userRole={userRole}
+            hasCsrAccess={userProfile?.has_csr_access}
+            hasGanttAccess={userProfile?.has_gantt_access}
+        />
         </AuthProvider>
     );
 };

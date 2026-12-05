@@ -422,7 +422,7 @@ async function tlFetchLogs(limit = null) {
         tr.innerHTML = `
             <td>${esc(log.log_date)}</td>
             <td>${esc(log.user_name)}</td>
-            <td>${esc(log.project_name) || 'Phase 2.0'}</td>
+            <td>${esc(log.project_name) || 'General'}</td>
             <td style="min-width: 200px; line-height: 1.5; padding: 12px 8px;">${esc(log.activity_name)}</td>
             <td>${esc(log.hours)}</td>
             <td><span class="status-pill ${log.billing_type === 'Billable' ? 'completed' : 'pending'}">${esc(log.billing_type)}</span></td>

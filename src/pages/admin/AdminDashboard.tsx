@@ -14,6 +14,9 @@ interface Company {
   csr_contact?: any;
   logo_url?: string;
   subscription_status?: string;
+  has_csr_access?: boolean;
+  has_gantt_access?: boolean;
+  app_access?: string;
 }
 
 interface Subscription {
@@ -71,6 +74,7 @@ const AdminDashboard: React.FC = () => {
   const [error, setError] = useState<string>('');
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<'companies' | 'documents'>('companies');
+  const [clientSearch, setClientSearch] = useState('');
   const [showAddDocumentModal, setShowAddDocumentModal] = useState(false);
   const [editingDocument, setEditingDocument] = useState<DocRepo | null>(null);
   const [docFilter, setDocFilter] = useState<'all' | 'company' | 'ngo' | 'foundation'>('all');
@@ -319,7 +323,7 @@ const AdminDashboard: React.FC = () => {
             Admin Dashboard
           </h1>
           <p className="admin-page-subtitle">
-            Manage companies, subscriptions, and compliance documents
+            Select a client to open their CSR dashboard, or manage compliance checklist templates.
           </p>
         </div>
       </div>
@@ -336,30 +340,72 @@ const AdminDashboard: React.FC = () => {
           onClick={() => setActiveTab('companies')}
           className={`admin-tab-btn ${activeTab === 'companies' ? 'active' : ''}`}
         >
-          Clients & Users
+          Clients ({companies.length})
         </button>
         <button
           onClick={() => setActiveTab('documents')}
           className={`admin-tab-btn ${activeTab === 'documents' ? 'active' : ''}`}
         >
-          Compliance Repository ({stats.totalDocuments})
+          Compliance Checklist ({stats.totalDocuments})
         </button>
       </div>
 
 
 
-      {/* Clients & Users Tab */}
+      {/* Clients Tab */}
       {activeTab === 'companies' && (
         <section>
-          <div style={{ textAlign: 'center', marginBottom: '1.5rem' }}>
+          <div style={{ textAlign: 'center', marginBottom: '1.25rem' }}>
             <h2 style={{ fontSize: '1.6rem', fontWeight: 700, color: 'var(--primary)', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem', margin: 0 }}>
               <span style={{ fontSize: '1.2rem' }}>🏢</span> Select Client
             </h2>
-            <p style={{ color: 'var(--text-secondary)', margin: '0.5rem 0 0 0', fontSize: '0.9rem' }}>Choose a client to access their dashboard and data.</p>
+            <p style={{ color: 'var(--text-secondary)', margin: '0.5rem 0 1rem 0', fontSize: '0.9rem' }}>Click any client card below to open their CSR workspace.</p>
+            <div style={{ maxWidth: '380px', margin: '0 auto' }}>
+              <input
+                type="search"
+                value={clientSearch}
+                onChange={(e) => setClientSearch(e.target.value)}
+                placeholder="Search clients by name or email..."
+                aria-label="Search clients"
+                style={{
+                  width: '100%',
+                  padding: '0.6rem 0.95rem',
+                  border: '1px solid var(--border)',
+                  borderRadius: '9999px',
+                  fontSize: '0.9rem',
+                  background: '#fff',
+                  outline: 'none'
+                }}
+              />
+            </div>
           </div>
 
           <div className="admin-clients-grid">
-            {companies.map(c => (
+            {(() => {
+              const q = clientSearch.trim().toLowerCase();
+              const visibleCompanies = companies.filter((c) => {
+                if (!q) return true;
+                const link = companyUsers.find((cu: any) => cu.company_id === c.id);
+                const prof = link ? usersList.find((u: any) => u.id === link.user_id) : null;
+                const emailStr = String(prof?.email || '').toLowerCase();
+                return c.name.toLowerCase().includes(q) || emailStr.includes(q);
+              });
+
+              if (visibleCompanies.length === 0) {
+                return (
+                  <div className="card" style={{ gridColumn: '1 / -1', padding: '2rem', textAlign: 'center', color: 'var(--text-secondary)' }}>
+                    No clients matched "{clientSearch}". Clear the search box to see all clients.
+                  </div>
+                );
+              }
+
+              return visibleCompanies.map(c => {
+                const accessLabel = c.app_access === 'both' || (c.has_csr_access && c.has_gantt_access)
+                  ? 'CSR + Tracker'
+                  : (c.has_gantt_access && !c.has_csr_access ? 'Tracker Only' : 'CSR Only');
+                const link = companyUsers.find((cu: any) => cu.company_id === c.id);
+                const userProf = link ? usersList.find((u: any) => u.id === link.user_id) : null;
+                return (
               <div 
                 key={c.id}
                 className="card"
@@ -409,18 +455,25 @@ const AdminDashboard: React.FC = () => {
                   )}
                 </div>
                 <h3 style={{ fontSize: '1.1rem', fontWeight: 600, color: 'var(--text)' }}>{c.name}</h3>
-                <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginTop: '0.5rem' }}>
-                  {(() => {
-                    const link = companyUsers.find((cu: any) => cu.company_id === c.id);
-                    if (link) {
-                        const userProfile = usersList.find((u: any) => u.id === link.user_id);
-                        return userProfile?.email || 'No email provided';
-                    }
-                    return 'No email provided';
-                  })()}
+                <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginTop: '0.4rem', marginBottom: '0.6rem' }}>
+                  {userProf?.email || 'No linked email'}
                 </p>
+                <span style={{
+                  display: 'inline-block',
+                  padding: '0.2rem 0.6rem',
+                  borderRadius: '9999px',
+                  fontSize: '0.72rem',
+                  fontWeight: 600,
+                  backgroundColor: accessLabel === 'CSR + Tracker' ? '#ecfdf5' : '#f1f5f9',
+                  color: accessLabel === 'CSR + Tracker' ? '#15803d' : '#475569',
+                  border: '1px solid #e2e8f0'
+                }}>
+                  {accessLabel}
+                </span>
               </div>
-            ))}
+                );
+              });
+            })()}
           </div>
 
 

@@ -424,9 +424,9 @@ const Gateway: React.FC = () => {
                 {/* Central Platform Selection */}
                 <main className="gw-body">
                     <div className="gw-intro">
-                        <div className="gw-system-tag">Enterprise Portal</div>
-                        <h1 className="gw-title">Select Module</h1>
-                        <p className="gw-subtitle">Choose the application module you wish to launch.</p>
+                        <div className="gw-system-tag">Workspace Hub</div>
+                        <h1 className="gw-title">Where would you like to go?</h1>
+                        <p className="gw-subtitle">Pick a workspace below — you can switch between them anytime from the top bar.</p>
                     </div>
 
                     <div className="gw-grid">
@@ -458,18 +458,18 @@ const Gateway: React.FC = () => {
                                             <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
                                         </svg>
                                     </div>
-                                    <span className="gw-badge gw-badge-csr">Governance</span>
+                                    <span className="gw-badge gw-badge-csr">Budgets &amp; Compliance</span>
                                 </div>
                                 <div className="gw-card-middle">
                                     <h2 className="gw-card-heading">CSR Platform</h2>
                                     <p className="gw-card-caption">
-                                        Corporate social responsibility compliance, fund disbursement, and partner collaboration.
+                                        Manage CSR budgets, NGO partners, compliance documents, fund requests, and impact reports.
                                     </p>
                                 </div>
                             </div>
 
                             <div className="gw-card-action">
-                                <span>Launch CSR Platform</span>
+                                <span>Open CSR Platform</span>
                                 <span className="gw-action-arrow">
                                     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
                                         <line x1="5" y1="12" x2="19" y2="12"></line>
@@ -493,18 +493,18 @@ const Gateway: React.FC = () => {
                                             <line x1="6" y1="20" x2="6" y2="14"></line>
                                         </svg>
                                     </div>
-                                    <span className="gw-badge gw-badge-gantt">Operations</span>
+                                    <span className="gw-badge gw-badge-gantt">Timelines &amp; Tasks</span>
                                 </div>
                                 <div className="gw-card-middle">
                                     <h2 className="gw-card-heading">Progress Tracker</h2>
                                     <p className="gw-card-caption">
-                                        Gantt project timelines, real-time milestone execution, and ground activity logs.
+                                        View Gantt project timelines, phase progress, meeting action items (MOM), and regional maps.
                                     </p>
                                 </div>
                             </div>
 
                             <div className="gw-card-action">
-                                <span>Launch Progress Tracker</span>
+                                <span>Open Progress Tracker</span>
                                 <span className="gw-action-arrow">
                                     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
                                         <line x1="5" y1="12" x2="19" y2="12"></line>

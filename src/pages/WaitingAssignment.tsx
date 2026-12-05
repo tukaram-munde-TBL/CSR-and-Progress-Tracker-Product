@@ -45,13 +45,27 @@ const WaitingAssignment: React.FC = () => {
           </svg>
         </div>
         
-        <h1 style={{ fontSize: '1.5rem', fontWeight: 700, color: '#1e293b', marginBottom: '1rem' }}>
-          Pending Assignment
+        <h1 style={{ fontSize: '1.5rem', fontWeight: 700, color: '#1e293b', marginBottom: '0.75rem' }}>
+          Waiting for Dashboard Access
         </h1>
         
-        <p style={{ color: '#64748b', marginBottom: '2rem', lineHeight: '1.6' }}>
-          Your account has been created successfully, but it has not yet been assigned to a specific company dashboard. Please contact your system administrator to complete your setup.
+        <p style={{ color: '#64748b', marginBottom: '1rem', lineHeight: '1.6' }}>
+          Your login works, but your account has not been linked to a company workspace yet.
         </p>
+
+        <div style={{
+          textAlign: 'left',
+          backgroundColor: '#f8fafc',
+          border: '1px solid #e2e8f0',
+          borderRadius: '8px',
+          padding: '0.9rem 1rem',
+          marginBottom: '1.5rem',
+          fontSize: '0.88rem',
+          color: '#475569',
+          lineHeight: 1.5
+        }}>
+          <strong>What to do next:</strong> Ask your company or TBL administrator to assign your email to your company dashboard, then sign out and log back in.
+        </div>
 
         <button 
           onClick={handleLogout}

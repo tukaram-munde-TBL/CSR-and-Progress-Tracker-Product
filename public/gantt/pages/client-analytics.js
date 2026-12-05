@@ -63,7 +63,7 @@ async function fetchClientLogs() {
         tr.innerHTML = `
             <td>${window.esc(log.log_date)}</td>
             <td>${window.esc(log.user_name)}</td>
-            <td>${window.esc(log.project_name) || 'Phase 2.0'}</td>
+            <td>${window.esc(log.project_name) || 'General'}</td>
             <td>${window.esc(log.activity_name)}</td>
             <td>${window.esc(log.hours)}</td>
             <td style="font-size:0.85rem; max-width:300px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="${window.esc(log.notes) || ''}">${window.esc(log.notes) || '-'}</td>
