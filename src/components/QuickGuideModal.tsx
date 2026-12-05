@@ -145,7 +145,8 @@ const QuickGuideModal: React.FC<QuickGuideModalProps> = ({
           maxHeight: '85vh',
           overflowY: 'auto',
           padding: '1.75rem',
-          borderRadius: '14px'
+          borderRadius: '14px',
+          fontFamily: "'Philosopher', sans-serif"
         }}
       >
         <div

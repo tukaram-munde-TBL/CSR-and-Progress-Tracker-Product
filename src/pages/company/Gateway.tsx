@@ -87,7 +87,7 @@ const Gateway: React.FC = () => {
                         linear-gradient(180deg, #f8fafc 0%, #f1f5f9 100%);
                     display: flex;
                     flex-direction: column;
-                    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+                    font-family: 'Philosopher', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
                     color: #0f172a;
                     -webkit-font-smoothing: antialiased;
                 }

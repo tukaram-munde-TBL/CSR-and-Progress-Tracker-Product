@@ -373,6 +373,7 @@ const AdminDashboard: React.FC = () => {
                   border: '1px solid var(--border)',
                   borderRadius: '9999px',
                   fontSize: '0.9rem',
+                  fontFamily: "'Philosopher', sans-serif",
                   background: '#fff',
                   outline: 'none'
                 }}

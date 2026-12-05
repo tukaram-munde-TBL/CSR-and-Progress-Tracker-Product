@@ -177,17 +177,17 @@ function openGanttQuickGuide() {
     ).join('');
 
     modal.innerHTML = `
-        <div style="background:#fff; border-radius:14px; max-width:540px; width:100%; max-height:85vh; overflow-y:auto; padding:22px; box-shadow:0 20px 40px rgba(0,0,0,0.2); font-family:inherit;">
+        <div style="background:#fff; border-radius:14px; max-width:540px; width:100%; max-height:85vh; overflow-y:auto; padding:22px; box-shadow:0 20px 40px rgba(0,0,0,0.2); font-family:'Philosopher', sans-serif;">
             <div style="display:flex; justify-content:space-between; align-items:center; padding-bottom:12px; margin-bottom:12px; border-bottom:1px solid #e2e8f0;">
                 <div>
                     <h3 style="margin:0; font-size:1.15rem; color:#0f172a;">Progress Tracker Quick Guide</h3>
                     <div style="font-size:0.82rem; color:#64748b; margin-top:2px;">Simple overview of what each section does.</div>
                 </div>
-                <button type="button" onclick="document.getElementById('gantt-quick-guide-modal').style.display='none'" style="background:#f1f5f9; border:none; border-radius:8px; width:30px; height:30px; cursor:pointer; color:#475569;">✕</button>
+                <button type="button" onclick="document.getElementById('gantt-quick-guide-modal').style.display='none'" style="background:#f1f5f9; border:none; border-radius:8px; width:30px; height:30px; cursor:pointer; color:#475569; font-family:'Philosopher', sans-serif;">✕</button>
             </div>
             ${listHtml}
             <div style="text-align:right; margin-top:12px;">
-                <button type="button" onclick="document.getElementById('gantt-quick-guide-modal').style.display='none'" style="background:#004D99; color:#fff; border:none; padding:8px 18px; border-radius:8px; font-weight:600; cursor:pointer;">Got it</button>
+                <button type="button" onclick="document.getElementById('gantt-quick-guide-modal').style.display='none'" style="background:#004D99; color:#fff; border:none; padding:8px 18px; border-radius:8px; font-weight:600; cursor:pointer; font-family:'Philosopher', sans-serif;">Got it</button>
             </div>
         </div>
     `;
@@ -213,7 +213,7 @@ function updateHeaderProfile(user, role, fullName) {
             guideBtn.type = 'button';
             guideBtn.className = 'gantt-guide-btn';
             guideBtn.title = 'Quick Guide: How to use Progress Tracker';
-            guideBtn.style.cssText = 'border:1px solid #cbd5e1; padding:5px 10px; font-size:0.75rem; font-weight:600; background:#f8fafc; color:#334155; height:auto; border-radius:4px; display:inline-flex; align-items:center; gap:4px; cursor:pointer; white-space:nowrap;';
+            guideBtn.style.cssText = "border:1px solid #cbd5e1; padding:5px 10px; font-size:0.75rem; font-weight:600; font-family:'Philosopher', sans-serif; background:#f8fafc; color:#334155; height:auto; border-radius:4px; display:inline-flex; align-items:center; gap:4px; cursor:pointer; white-space:nowrap;";
             guideBtn.innerHTML = '<span style="color:#004D99; font-weight:800;">?</span> Guide';
             guideBtn.onclick = openGanttQuickGuide;
             const logoutBtn = profileDiv.querySelector('.btn-logout:not(a)');

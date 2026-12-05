@@ -1008,6 +1008,7 @@ const AppContent: React.FC = () => {
                                 color: '#334155',
                                 fontSize: '0.8rem',
                                 fontWeight: 600,
+                                fontFamily: "'Philosopher', sans-serif",
                                 cursor: 'pointer',
                                 whiteSpace: 'nowrap'
                             }}

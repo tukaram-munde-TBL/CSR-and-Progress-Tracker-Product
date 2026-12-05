@@ -147,6 +147,10 @@ body {
   min-height: 100vh;
 }
 
+button, input, select, textarea {
+  font-family: 'Philosopher', sans-serif;
+}
+
 /* Header Section */
 .app-header {
   background-color: var(--text-light);

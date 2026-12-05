@@ -802,7 +802,7 @@ function renderTable() {
                     if (phase === 'unmatched' && isAdmin) {
                         const availablePhases = sortPhases([...new Set(tasks.map(t => getMatchedPhase(t)))].filter(p => p && p !== 'unmatched'));
                         const phaseOptions = availablePhases.map(p => `<option value="${esc(p)}">${esc(p)}</option>`).join('');
-                        assignPhaseSelectHtml = `<div style="margin-top:6px;" onclick="event.stopPropagation();"><select aria-label="Assign Phase" onchange="if(this.value){ handleUpdateField('${esc(task.id)}', 'phase', this.value); }" style="font-size:0.75rem; padding:3px 6px; border:1px solid #f59e0b; border-radius:6px; background:#fffbeb; color:#92400e; cursor:pointer; max-width:210px;"><option value="">+ Assign to Phase...</option>${phaseOptions}</select></div>`;
+                        assignPhaseSelectHtml = `<div style="margin-top:6px;" onclick="event.stopPropagation();"><select aria-label="Assign Phase" onchange="if(this.value){ handleUpdateField('${esc(task.id)}', 'phase', this.value); }" style="font-family:'Philosopher', sans-serif; font-size:0.75rem; padding:3px 6px; border:1px solid #f59e0b; border-radius:6px; background:#fffbeb; color:#92400e; cursor:pointer; max-width:210px;"><option value="">+ Assign to Phase...</option>${phaseOptions}</select></div>`;
                     }
                     tableHtml += `<td style="line-height: 1.5;"><span ${editAttr} onblur="handleUpdateField('${task.id}', 'name', this.innerText)">${esc(task.name) || 'Untitled'}</span>${addonBadgeHtml}${assignPhaseSelectHtml}</td>`;
                 } else if (col === 'status') {
