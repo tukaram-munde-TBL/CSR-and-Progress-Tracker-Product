@@ -94,7 +94,12 @@ function updateProjectDates() {
 
 const collapsedPhases = new Set(phaseOrder.concat(['unmatched'])); // For Detailed Gantt (collapsed by default)
 const collapsedTimelinePhases = new Set(phaseOrder.concat(['unmatched'])); // For Timeline (collapsed by default)
-const seenPhases = new Set(phaseOrder.concat(['unmatched'])); // Track initialized phases so we don't re-collapse them if user opens them
+const seenPhases = new Set(phaseOrder); // Allow 'unmatched' (Unassigned Phase) into phaseOrder if blank-phase tasks exist
+
+function getPhaseDisplayName(phase) {
+    if (!phase || phase === 'unmatched') return 'Unassigned Phase';
+    return phase;
+}
 
 function formatDateForTable(dateStr) {
     if (!dateStr || dateStr === '-') return '-';
@@ -427,7 +432,7 @@ function renderGantt() {
             const clientPercent = phaseTasks.length > 0 ? Math.round((clientPending / phaseTasks.length) * 100) : 0;
 
             const tooltipData = JSON.stringify({
-                name: phase,
+                name: getPhaseDisplayName(phase),
                 status: compPercent >= 100 ? 'Completed' : (barCompPercent + progPercent + clientPercent > 0 ? 'In Progress' : 'Pending'),
                 owner: '-',
                 total: phaseTasks.length,
@@ -437,7 +442,7 @@ function renderGantt() {
                 pending: pending
             });
 
-            summaryPillHtml = renderPill(pStart, pEnd, phase, phase, true, barCompPercent, progPercent, clientPercent, compPercent + '%', tooltipData, '');
+            summaryPillHtml = renderPill(pStart, pEnd, getPhaseDisplayName(phase), getPhaseDisplayName(phase), true, barCompPercent, progPercent, clientPercent, compPercent + '%', tooltipData, '');
         }
 
         // Phase Row Header matching the Detailed Gantt exactly
@@ -445,7 +450,7 @@ function renderGantt() {
             <div class="vg-phase-row timeline-phase-row" data-phase="${esc(phase)}" style="background-color: #f1f5f9; color: var(--primary-blue); font-weight: 700; border-bottom: 2px solid var(--border-color); cursor: pointer;" onclick="window.toggleTimelinePhase(this.getAttribute('data-phase'))">
                 <div class="vg-task-col" style="display: flex; align-items: center; padding: 0.8rem 1rem;">
                     <span class="phase-toggle-icon" style="display:inline-block; transition:transform 0.3s; margin-right: 10px; ${toggleIcon}">▼</span> 
-                    ${esc(phase)} (${phaseTasks.length})
+                    ${esc(getPhaseDisplayName(phase))} (${phaseTasks.length})
                 </div>
                 <div class="vg-time-col" style="position:relative; height:45px; background-color: #f1f5f9; border-bottom: none;">
                     ${summaryPillHtml}
@@ -766,11 +771,15 @@ function renderTable() {
         let srNoInPhase = 1;
 
         const phaseRowId = `phase-row-${phase.replace(/[^a-z0-9]/gi, '-').toLowerCase()}`;
+        const unassignedHint = (phase === 'unmatched' && isAdmin)
+            ? '<span style="margin-left:10px; font-size:0.76rem; font-weight:600; color:#b45309; background:#fef3c7; padding:2px 8px; border-radius:99px;">Missing phase — assign a phase below or delete</span>'
+            : '';
         tableHtml += `
             <tr id="${phaseRowId}" class="table-phase-row" data-phase="${esc(phase)}" onclick="event.preventDefault(); event.stopPropagation(); window.toggleTablePhase(this.getAttribute('data-phase'))">
                 <td colspan="${numCols}">
                     <span class="phase-toggle-icon" style="display:inline-block; transition:transform 0.3s; ${isCollapsed ? 'transform:rotate(-90deg);' : ''}">▼</span>
-                    ${esc(phase)} (${phaseTasks.length})
+                    ${esc(getPhaseDisplayName(phase))} (${phaseTasks.length})
+                    ${unassignedHint}
                 </td>
             </tr>
         `;
@@ -789,7 +798,13 @@ function renderTable() {
                 const tdStyle = colStyles[col] ? ` style="${colStyles[col]}"` : '';
                 if (col === 'name') {
                     const addonBadgeHtml = isAddon ? `<br><span style="background-color: #16a34a; color: white; padding: 2px 6px; border-radius: 12px; font-size: 0.65rem; font-weight: 700; display: inline-block; margin-top: 4px; text-transform: uppercase; letter-spacing: 0.5px; white-space: nowrap;">Add-on</span>` : '';
-                    tableHtml += `<td ${editAttr} onblur="handleUpdateField('${task.id}', 'name', this.innerText)" style="line-height: 1.5;">${esc(task.name) || 'Untitled'}${addonBadgeHtml}</td>`;
+                    let assignPhaseSelectHtml = '';
+                    if (phase === 'unmatched' && isAdmin) {
+                        const availablePhases = phaseOrder.filter(p => p && p !== 'unmatched');
+                        const phaseOptions = availablePhases.map(p => `<option value="${esc(p)}">${esc(p)}</option>`).join('');
+                        assignPhaseSelectHtml = `<div style="margin-top:6px;" onclick="event.stopPropagation();"><select aria-label="Assign Phase" onchange="if(this.value){ handleUpdateField('${esc(task.id)}', 'phase', this.value); }" style="font-size:0.75rem; padding:3px 6px; border:1px solid #f59e0b; border-radius:6px; background:#fffbeb; color:#92400e; cursor:pointer; max-width:210px;"><option value="">+ Assign to Phase...</option>${phaseOptions}</select></div>`;
+                    }
+                    tableHtml += `<td style="line-height: 1.5;"><span ${editAttr} onblur="handleUpdateField('${task.id}', 'name', this.innerText)">${esc(task.name) || 'Untitled'}</span>${addonBadgeHtml}${assignPhaseSelectHtml}</td>`;
                 } else if (col === 'status') {
                     tableHtml += `
                         <td${tdStyle}>
@@ -993,7 +1008,7 @@ function updateGauges() {
 
         const datalist = document.getElementById('dynamic-phase-list');
         if (datalist) {
-            datalist.innerHTML = uniquePhases.map(p => `<option value="${esc(p)}">`).join('');
+            datalist.innerHTML = uniquePhases.filter(p => p && p !== 'unmatched').map(p => `<option value="${esc(p)}">`).join('');
         }
     }
 
@@ -1515,7 +1530,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const saveBtn = document.getElementById('btn-save-task');
     if (saveBtn) {
         saveBtn.addEventListener('click', async () => {
-            const phase = document.getElementById('new-task-phase').value;
+            const phase = document.getElementById('new-task-phase').value.trim();
             const phaseOrderEl = document.getElementById('new-task-phase-order');
             const phaseOrderVal = phaseOrderEl && phaseOrderEl.value ? parseInt(phaseOrderEl.value, 10) : null;
             const subphase = document.getElementById('new-task-subphase').value;
@@ -1529,6 +1544,10 @@ document.addEventListener('DOMContentLoaded', () => {
             const status = document.getElementById('new-task-status').value;
             const link = document.getElementById('new-task-link').value;
 
+            if (!phase) {
+                alert('Please select or enter a Phase for this task.');
+                return;
+            }
             if (!name) {
                 alert('Task Name is required');
                 return;
@@ -2098,11 +2117,11 @@ function renderSingleGauge(targetPhase, gTasks, isAddonGauge, dynamicContainer, 
         '<div class="tooltip-row"><span class="tooltip-label">Client Pending:</span><span class="tooltip-value">' + clientPending + '</span></div>' +
         '<div class="tooltip-row"><span class="tooltip-label">Pending:</span><span class="tooltip-value">' + pending + '</span></div>';
 
-    let displayTitle = targetPhase.replace(/^[-\d.]+\s*/, '') || targetPhase;
+    let displayTitle = targetPhase === 'unmatched' ? 'Unassigned Phase' : (targetPhase.replace(/^[-\d.]+\s*/, '') || targetPhase);
 
     const gaugeHtml = 
         '<div class="gauge-item" data-tooltip="' + tooltipHTML.replace(/"/g, '&quot;') + '">' +
-            '<p class="gauge-title" title="' + esc(targetPhase) + '">' + esc(displayTitle) + '</p>' +
+            '<p class="gauge-title" title="' + esc(getPhaseDisplayName(targetPhase)) + '">' + esc(displayTitle) + '</p>' +
             '<div class="svg-gauge-container" style="--p: ' + sum1 + '; --p-prog: ' + arcBaseProg + ';">' +
                 '<svg class="half-gauge-svg" viewBox="0 0 100 55">' +
                     '<path d="M 10 50 A 40 40 0 0 1 90 50" fill="none" stroke="#e6e9ee" stroke-width="12" stroke-linecap="round" />' +
