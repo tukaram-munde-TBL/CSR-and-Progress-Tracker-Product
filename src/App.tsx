@@ -992,30 +992,6 @@ const AppContent: React.FC = () => {
                                 <span className="app-switcher-text-short">Apps</span>
                             </Link>
                         )}
-                        <button
-                            type="button"
-                            onClick={() => setIsQuickGuideOpen(true)}
-                            title="Quick Guide: How this workspace works"
-                            aria-label="Open Quick Guide"
-                            style={{
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: '0.35rem',
-                                padding: '0.4rem 0.7rem',
-                                borderRadius: '9999px',
-                                border: '1px solid #cbd5e1',
-                                background: '#f8fafc',
-                                color: '#334155',
-                                fontSize: '0.8rem',
-                                fontWeight: 600,
-                                fontFamily: "'Philosopher', sans-serif",
-                                cursor: 'pointer',
-                                whiteSpace: 'nowrap'
-                            }}
-                        >
-                            <span aria-hidden="true" style={{ fontWeight: 800, color: '#219653' }}>?</span>
-                            <span className="app-switcher-text-full">Guide</span>
-                        </button>
                         {(userRole === 'client' && userProfile?.company_id) || (userRole === 'ngo' && userProfile?.ngo_id) ? (
                             <NotificationBell
                                 userRole={userRole as 'client' | 'ngo'}
@@ -1225,6 +1201,18 @@ const AppContent: React.FC = () => {
                 </main>
             </div>
         </div>
+        {!isHeaderHiddenPage && (
+            <button
+                type="button"
+                className="csr-guide-floating"
+                onClick={() => setIsQuickGuideOpen(true)}
+                title="Quick Guide: How this workspace works"
+                aria-label="Open Quick Guide"
+            >
+                <span aria-hidden="true" className="csr-guide-floating-badge">?</span>
+                <span>Guide</span>
+            </button>
+        )}
         <QuickGuideModal
             isOpen={isQuickGuideOpen}
             onClose={() => setIsQuickGuideOpen(false)}
