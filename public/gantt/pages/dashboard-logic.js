@@ -800,7 +800,7 @@ function renderTable() {
                     const addonBadgeHtml = isAddon ? `<br><span style="background-color: #16a34a; color: white; padding: 2px 6px; border-radius: 12px; font-size: 0.65rem; font-weight: 700; display: inline-block; margin-top: 4px; text-transform: uppercase; letter-spacing: 0.5px; white-space: nowrap;">Add-on</span>` : '';
                     let assignPhaseSelectHtml = '';
                     if (phase === 'unmatched' && isAdmin) {
-                        const availablePhases = phaseOrder.filter(p => p && p !== 'unmatched');
+                        const availablePhases = sortPhases([...new Set(tasks.map(t => getMatchedPhase(t)))].filter(p => p && p !== 'unmatched'));
                         const phaseOptions = availablePhases.map(p => `<option value="${esc(p)}">${esc(p)}</option>`).join('');
                         assignPhaseSelectHtml = `<div style="margin-top:6px;" onclick="event.stopPropagation();"><select aria-label="Assign Phase" onchange="if(this.value){ handleUpdateField('${esc(task.id)}', 'phase', this.value); }" style="font-size:0.75rem; padding:3px 6px; border:1px solid #f59e0b; border-radius:6px; background:#fffbeb; color:#92400e; cursor:pointer; max-width:210px;"><option value="">+ Assign to Phase...</option>${phaseOptions}</select></div>`;
                     }
