@@ -576,7 +576,7 @@ button, input, select, textarea {
 .needle-gauge {
   position: relative;
   width: 100%;
-  max-width: 220px;
+  max-width: 250px;
   margin: 0 auto;
 }
 
