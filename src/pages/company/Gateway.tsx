@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
 import { supabase } from '../../lib/supabase';
@@ -19,13 +19,10 @@ const Gateway: React.FC = () => {
          (userProfile.has_csr_access && !userProfile.has_gantt_access))
     );
 
-    // Helper to determine the correct Gantt path
+    // Helper to determine the fallback Gantt path
     const getGanttPath = () => {
         const impersonatedCompanyId = localStorage.getItem('admin_impersonated_company_id');
-        
-        // If an admin is impersonating, sync the ID to Gantt and send directly to client dashboard
         if (impersonatedCompanyId) {
-            localStorage.setItem('selectedClientId', impersonatedCompanyId);
             return '/gantt/pages/client.html';
         }
 
@@ -34,11 +31,140 @@ const Gateway: React.FC = () => {
             return '/gantt/pages/select-client.html';
         }
 
-        // For regular company users, ensure the ID is synced
-        if (userProfile?.company_id) {
-            localStorage.setItem('selectedClientId', userProfile.company_id);
-        }
         return '/gantt/pages/client.html';
+    };
+
+    // Pre-resolve the active Gantt phase in background so clicking Progress Tracker navigates immediately
+    const resolvedGanttRef = useRef<{ baseId: string; resolvedId: string } | null>(null);
+    const inFlightGanttRef = useRef<Promise<string> | null>(null);
+
+    const resolveActiveGanttClientId = async (targetBaseId: string): Promise<string> => {
+        try {
+            const { data: currentRow } = await supabase
+                .from('companies')
+                .select('id, parent_company_id')
+                .eq('id', targetBaseId)
+                .maybeSingle();
+
+            const rootId = currentRow?.parent_company_id || targetBaseId;
+            const { data: familyRows } = await supabase
+                .from('companies')
+                .select('id, parent_company_id, phase_status, phase_order, created_at, app_access, has_gantt_access, has_csr_access')
+                .or(`id.eq.${rootId},parent_company_id.eq.${rootId}`);
+
+            let ganttPhases = (familyRows || [])
+                .filter((c: any) => {
+                    const acc = String(c.app_access || '').toLowerCase().trim();
+                    return acc === 'gantt' || acc === 'both' || c.has_gantt_access === true;
+                })
+                .sort((a: any, b: any) => {
+                    const ao = Number(a.phase_order) || (a.parent_company_id ? 2 : 1);
+                    const bo = Number(b.phase_order) || (b.parent_company_id ? 2 : 1);
+                    if (ao !== bo) return ao - bo;
+                    return String(a.created_at || '').localeCompare(String(b.created_at || ''));
+                });
+
+            if (ganttPhases.length > 1) {
+                const { data: gpRows } = await supabase
+                    .from('gantt_projects')
+                    .select('client_id')
+                    .in('client_id', ganttPhases.map((p: any) => p.id));
+                const projClientIds = new Set((gpRows || []).map((p: any) => p.client_id));
+                const realTrackers = ganttPhases.filter((p: any) => {
+                    const isCsrShell = String(p.app_access || '').toLowerCase().trim() === 'both' || p.has_csr_access === true;
+                    if (!isCsrShell) return true;
+                    return projClientIds.has(p.id);
+                });
+                if (realTrackers.length > 0) {
+                    ganttPhases = realTrackers;
+                }
+            }
+
+            const storedId = localStorage.getItem('selectedClientId');
+            if (storedId && ganttPhases.some((p: any) => p.id === storedId)) {
+                return storedId;
+            }
+
+            const activeOnes = ganttPhases.filter((p: any) => String(p.phase_status || 'Active').toLowerCase() !== 'completed');
+            const preferredPhase = activeOnes.length > 0 ? activeOnes[activeOnes.length - 1] : ganttPhases[ganttPhases.length - 1];
+            return preferredPhase?.id || targetBaseId;
+        } catch {
+            return targetBaseId;
+        }
+    };
+
+    useEffect(() => {
+        // Pre-seed Gantt Supabase config in sessionStorage so Progress Tracker initializes in 0ms
+        try {
+            const url = process.env.REACT_APP_SUPABASE_URL;
+            const anonKey = process.env.REACT_APP_SUPABASE_ANON_KEY;
+            if (url && anonKey) {
+                sessionStorage.setItem('gantt_supabase_cfg_v1', JSON.stringify({ url, anonKey }));
+            }
+        } catch {}
+
+        // Prefetch target Gantt HTML & shared.js while user is on Gateway
+        const destPage = getGanttPath();
+        const prefetchUrls = [destPage, '/gantt/pages/shared.js?v=5'];
+        const addedLinks: HTMLLinkElement[] = [];
+        prefetchUrls.forEach((href) => {
+            if (!document.querySelector(`link[rel="prefetch"][href="${href}"]`)) {
+                const link = document.createElement('link');
+                link.rel = 'prefetch';
+                link.href = href;
+                document.head.appendChild(link);
+                addedLinks.push(link);
+            }
+        });
+
+        // Pre-resolve active Progress Tracker phase ID in background
+        const impersonatedCompanyId = localStorage.getItem('admin_impersonated_company_id');
+        const targetBaseId = impersonatedCompanyId || userProfile?.company_id;
+        if (targetBaseId && (!resolvedGanttRef.current || resolvedGanttRef.current.baseId !== targetBaseId)) {
+            const p = resolveActiveGanttClientId(targetBaseId).then((resolvedId) => {
+                resolvedGanttRef.current = { baseId: targetBaseId, resolvedId };
+                return resolvedId;
+            });
+            inFlightGanttRef.current = p;
+        }
+
+        return () => {
+            addedLinks.forEach((l) => l.remove());
+        };
+    }, [userProfile?.company_id]);
+
+    // Resolve the Active Gantt Phase (e.g. Phase 2) across linked workspaces without losing user's selected sibling phase
+    const handleOpenGantt = async (e: React.MouseEvent<HTMLAnchorElement>) => {
+        e.preventDefault();
+        const impersonatedCompanyId = localStorage.getItem('admin_impersonated_company_id');
+        const role = userProfile?.role?.toLowerCase() || '';
+
+        if (!impersonatedCompanyId && (role.includes('admin') || role.includes('global') || role.includes('project'))) {
+            window.location.href = '/gantt/pages/select-client.html';
+            return;
+        }
+
+        const targetBaseId = impersonatedCompanyId || userProfile?.company_id;
+        const isImpersonatingAdmin = Boolean(impersonatedCompanyId && (role.includes('admin') || isAdminOrigin));
+        const destPage = isImpersonatingAdmin ? '/gantt/pages/admin.html' : '/gantt/pages/client.html';
+
+        if (targetBaseId) {
+            let resolvedId = targetBaseId;
+            if (resolvedGanttRef.current && resolvedGanttRef.current.baseId === targetBaseId) {
+                resolvedId = resolvedGanttRef.current.resolvedId;
+            } else if (inFlightGanttRef.current) {
+                resolvedId = await inFlightGanttRef.current;
+            } else {
+                resolvedId = await resolveActiveGanttClientId(targetBaseId);
+            }
+
+            if (localStorage.getItem('selectedClientId') !== resolvedId) {
+                localStorage.setItem('selectedClientId', resolvedId);
+                localStorage.removeItem('selectedClientBgImages');
+                localStorage.removeItem('selectedProjectName');
+            }
+        }
+        window.location.href = destPage;
     };
 
     useEffect(() => {
@@ -52,7 +178,9 @@ const Gateway: React.FC = () => {
     useEffect(() => {
         if (!isSingleAppClient || !userProfile) return;
         if (userProfile.has_gantt_access && !userProfile.has_csr_access) {
-            localStorage.setItem('selectedClientId', userProfile.company_id);
+            if (!localStorage.getItem('selectedClientId')) {
+                localStorage.setItem('selectedClientId', userProfile.company_id);
+            }
             window.location.replace('/gantt/pages/client.html');
         } else if (userProfile.has_csr_access && !userProfile.has_gantt_access) {
             navigate('/client/company/dashboard', { replace: true });
@@ -81,10 +209,10 @@ const Gateway: React.FC = () => {
                 .gw-page {
                     min-height: 100vh;
                     background-color: #f8fafc;
-                    background-image: 
-                        radial-gradient(at 0% 0%, rgba(33, 150, 83, 0.04) 0px, transparent 50%),
-                        radial-gradient(at 100% 100%, rgba(30, 64, 175, 0.04) 0px, transparent 50%),
-                        linear-gradient(180deg, #f8fafc 0%, #f1f5f9 100%);
+                    background-image:
+                        radial-gradient(at 15% 15%, rgba(16, 185, 129, 0.07) 0px, transparent 48%),
+                        radial-gradient(at 85% 20%, rgba(29, 78, 216, 0.06) 0px, transparent 48%),
+                        linear-gradient(180deg, #fafaf9 0%, #f1f5f9 100%);
                     display: flex;
                     flex-direction: column;
                     font-family: 'Philosopher', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
@@ -180,8 +308,8 @@ const Gateway: React.FC = () => {
                     flex-direction: column;
                     align-items: center;
                     justify-content: center;
-                    padding: 4rem 1.5rem 3rem;
-                    max-width: 980px;
+                    padding: 3.25rem 1.5rem 2.75rem;
+                    max-width: 1060px;
                     width: 100%;
                     margin: 0 auto;
                     box-sizing: border-box;
@@ -189,53 +317,53 @@ const Gateway: React.FC = () => {
 
                 .gw-intro {
                     text-align: center;
-                    margin-bottom: 2.75rem;
-                    max-width: 580px;
+                    margin-bottom: 2.5rem;
+                    max-width: 640px;
                 }
 
                 .gw-system-tag {
                     display: inline-flex;
                     align-items: center;
-                    gap: 0.4rem;
-                    font-size: 0.72rem;
+                    gap: 0.45rem;
+                    font-size: 0.74rem;
                     font-weight: 700;
                     text-transform: uppercase;
-                    letter-spacing: 0.08em;
-                    color: #475569;
-                    background: #f1f5f9;
-                    border: 1px solid #e2e8f0;
-                    padding: 0.25rem 0.65rem;
-                    border-radius: 4px;
+                    letter-spacing: 0.09em;
+                    color: #065f46;
+                    background: #ecfdf5;
+                    border: 1px solid #a7f3d0;
+                    padding: 0.3rem 0.85rem;
+                    border-radius: 9999px;
                     margin-bottom: 1rem;
                 }
 
                 .gw-title {
-                    font-size: 2rem;
+                    font-size: 2.25rem;
                     font-weight: 700;
                     color: #0f172a;
-                    margin: 0 0 0.5rem 0;
-                    letter-spacing: -0.025em;
-                    line-height: 1.25;
+                    margin: 0 0 0.55rem 0;
+                    letter-spacing: -0.02em;
+                    line-height: 1.2;
                 }
 
                 .gw-subtitle {
-                    font-size: 0.95rem;
-                    color: #64748b;
+                    font-size: 1rem;
+                    color: #475569;
                     margin: 0;
-                    line-height: 1.5;
+                    line-height: 1.55;
                 }
 
                 /* Cards Grid */
                 .gw-grid {
                     display: grid;
-                    grid-template-columns: repeat(2, 1fr);
-                    gap: 1.75rem;
+                    grid-template-columns: repeat(2, minmax(0, 1fr));
+                    gap: 2rem;
                     width: 100%;
                 }
 
                 .gw-card {
                     background: #ffffff;
-                    border-radius: 12px;
+                    border-radius: 16px;
                     padding: 2rem;
                     text-decoration: none;
                     display: flex;
@@ -243,49 +371,71 @@ const Gateway: React.FC = () => {
                     justify-content: space-between;
                     cursor: pointer;
                     position: relative;
+                    overflow: hidden;
                     border: 1px solid #e2e8f0;
-                    box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.04), 0 1px 2px -1px rgba(0, 0, 0, 0.02);
-                    transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), 
-                                box-shadow 0.2s cubic-bezier(0.16, 1, 0.3, 1),
+                    box-shadow: 0 4px 16px -4px rgba(15, 23, 42, 0.06), 0 1px 3px 0 rgba(15, 23, 42, 0.03);
+                    transition: transform 0.22s cubic-bezier(0.16, 1, 0.3, 1), 
+                                box-shadow 0.22s cubic-bezier(0.16, 1, 0.3, 1),
                                 border-color 0.2s ease;
-                    min-height: 250px;
+                    min-height: 295px;
                     box-sizing: border-box;
                 }
 
+                .gw-card::before {
+                    content: '';
+                    position: absolute;
+                    top: 0;
+                    left: 0;
+                    right: 0;
+                    height: 4px;
+                }
+
+                .gw-card-csr::before {
+                    background: linear-gradient(90deg, #059669 0%, #10b981 100%);
+                }
+
+                .gw-card-gantt::before {
+                    background: linear-gradient(90deg, #1e3a8a 0%, #2563eb 100%);
+                }
+
                 .gw-card:hover {
-                    transform: translateY(-3px);
-                    box-shadow: 0 12px 24px -6px rgba(15, 23, 42, 0.08), 0 4px 8px -2px rgba(15, 23, 42, 0.03);
+                    transform: translateY(-4px);
+                    box-shadow: 0 16px 30px -8px rgba(15, 23, 42, 0.11), 0 6px 12px -4px rgba(15, 23, 42, 0.04);
                 }
 
                 .gw-card-csr:hover {
-                    border-color: #219653;
+                    border-color: #10b981;
                 }
 
                 .gw-card-gantt:hover {
-                    border-color: #1e40af;
+                    border-color: #2563eb;
                 }
 
                 .gw-card-top {
                     display: flex;
-                    align-items: flex-start;
+                    align-items: center;
                     justify-content: space-between;
-                    margin-bottom: 1.25rem;
+                    margin-bottom: 1.35rem;
                 }
 
                 .gw-card-icon-wrap {
-                    width: 44px;
-                    height: 44px;
-                    border-radius: 10px;
+                    width: 48px;
+                    height: 48px;
+                    border-radius: 12px;
                     display: flex;
                     align-items: center;
                     justify-content: center;
-                    transition: background-color 0.2s ease;
+                    transition: transform 0.2s ease;
+                }
+
+                .gw-card:hover .gw-card-icon-wrap {
+                    transform: scale(1.05);
                 }
 
                 .gw-card-csr .gw-card-icon-wrap {
                     background: #ecfdf5;
-                    color: #15803d;
-                    border: 1px solid #bbf7d0;
+                    color: #059669;
+                    border: 1px solid #a7f3d0;
                 }
 
                 .gw-card-gantt .gw-card-icon-wrap {
@@ -296,42 +446,58 @@ const Gateway: React.FC = () => {
 
                 .gw-badge {
                     font-size: 0.72rem;
-                    font-weight: 600;
-                    padding: 0.2rem 0.55rem;
-                    border-radius: 4px;
+                    font-weight: 700;
+                    padding: 0.28rem 0.65rem;
+                    border-radius: 9999px;
                     text-transform: uppercase;
-                    letter-spacing: 0.04em;
+                    letter-spacing: 0.05em;
                 }
 
                 .gw-badge-csr {
-                    background: #f0fdf4;
-                    color: #166534;
-                    border: 1px solid #dcfce7;
+                    background: #ecfdf5;
+                    color: #047857;
+                    border: 1px solid #a7f3d0;
                 }
 
                 .gw-badge-gantt {
-                    background: #f0fdfa;
-                    color: #0f766e;
-                    border: 1px solid #ccfbf1;
+                    background: #eff6ff;
+                    color: #1e40af;
+                    border: 1px solid #bfdbfe;
                 }
 
                 .gw-card-middle {
-                    margin-bottom: 1.75rem;
+                    margin-bottom: 1.35rem;
                 }
 
                 .gw-card-heading {
-                    font-size: 1.25rem;
+                    font-size: 1.4rem;
                     font-weight: 700;
                     color: #0f172a;
-                    margin: 0 0 0.5rem 0;
+                    margin: 0 0 0.55rem 0;
                     letter-spacing: -0.015em;
                 }
 
                 .gw-card-caption {
-                    font-size: 0.875rem;
-                    color: #64748b;
-                    line-height: 1.5;
-                    margin: 0;
+                    font-size: 0.92rem;
+                    color: #475569;
+                    line-height: 1.55;
+                    margin: 0 0 1.1rem 0;
+                }
+
+                .gw-feature-list {
+                    display: flex;
+                    flex-wrap: wrap;
+                    gap: 0.45rem;
+                }
+
+                .gw-feature-pill {
+                    font-size: 0.74rem;
+                    font-weight: 600;
+                    color: #334155;
+                    background: #f8fafc;
+                    border: 1px solid #e2e8f0;
+                    border-radius: 6px;
+                    padding: 0.26rem 0.58rem;
                 }
 
                 .gw-card-action {
@@ -424,9 +590,9 @@ const Gateway: React.FC = () => {
                 {/* Central Platform Selection */}
                 <main className="gw-body">
                     <div className="gw-intro">
-                        <div className="gw-system-tag">Workspace Hub</div>
-                        <h1 className="gw-title">Where would you like to go?</h1>
-                        <p className="gw-subtitle">Pick a workspace below — you can switch between them anytime from the top bar.</p>
+                        <div className="gw-system-tag">Unified Enterprise Suite</div>
+                        <h1 className="gw-title">Select Your Workspace</h1>
+                        <p className="gw-subtitle">Seamlessly move between CSR governance and live project execution from one hub.</p>
                     </div>
 
                     <div className="gw-grid">
@@ -463,8 +629,13 @@ const Gateway: React.FC = () => {
                                 <div className="gw-card-middle">
                                     <h2 className="gw-card-heading">CSR Platform</h2>
                                     <p className="gw-card-caption">
-                                        Manage CSR budgets, NGO partners, compliance documents, fund requests, and impact reports.
+                                        Manage CSR mandates, NGO partners, compliance documents, fund tranches, and statutory impact reports.
                                     </p>
+                                    <div className="gw-feature-list">
+                                        <span className="gw-feature-pill">Mandates &amp; Budgets</span>
+                                        <span className="gw-feature-pill">Compliance Vault</span>
+                                        <span className="gw-feature-pill">NGO &amp; Impact</span>
+                                    </div>
                                 </div>
                             </div>
 
@@ -482,6 +653,7 @@ const Gateway: React.FC = () => {
                         {/* Progress Tracker Card */}
                         <a 
                             href={getGanttPath()}
+                            onClick={handleOpenGantt}
                             className="gw-card gw-card-gantt"
                         >
                             <div>
@@ -498,8 +670,13 @@ const Gateway: React.FC = () => {
                                 <div className="gw-card-middle">
                                     <h2 className="gw-card-heading">Progress Tracker</h2>
                                     <p className="gw-card-caption">
-                                        View Gantt project timelines, phase progress, meeting action items (MOM), and regional maps.
+                                        Track Gantt project timelines, phase milestones, time logs, expenses, MOM action items, and regional maps.
                                     </p>
+                                    <div className="gw-feature-list">
+                                        <span className="gw-feature-pill">Gantt Timelines</span>
+                                        <span className="gw-feature-pill">Time &amp; Expenses</span>
+                                        <span className="gw-feature-pill">MOM &amp; Map</span>
+                                    </div>
                                 </div>
                             </div>
 

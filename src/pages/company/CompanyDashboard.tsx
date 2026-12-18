@@ -2063,11 +2063,11 @@ const CompanyDashboard: React.FC = () => {
                   Total: {formatCurrency(dashboardStats.totalUtilised)} / {formatCurrency(dashboardStats.totalCsrMandate)}
                 </span>
               </div>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '1rem', justifyContent: 'center' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '1.25rem', alignItems: 'start', justifyItems: 'center' }}>
                 {entityMandateVisualData.filter(e => e.id !== 'foundation_direct').length > 0 ? entityMandateVisualData.filter(e => e.id !== 'foundation_direct').map(entityData => (
-                  <div key={entityData.id} style={{ textAlign: 'center', flex: '1', minWidth: '160px', maxWidth: '260px', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-                    <div style={{ marginBottom: '1.5rem', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'flex-end' }}>
-                      <div style={{ fontSize: '1rem', fontWeight: 700, color: 'var(--text)', wordWrap: 'break-word', textAlign: 'center', maxWidth: '180px' }}>
+                  <div key={entityData.id} style={{ textAlign: 'center', width: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+                    <div style={{ minHeight: '3.2rem', marginBottom: '1rem', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'flex-end' }}>
+                      <div style={{ fontSize: '1rem', lineHeight: 1.35, fontWeight: 700, color: 'var(--text)', wordWrap: 'break-word', textAlign: 'center', maxWidth: '240px' }}>
                         {entityData.name}
                       </div>
                     </div>
@@ -2107,11 +2107,11 @@ const CompanyDashboard: React.FC = () => {
                     <span style={{ fontSize: '0.8rem', padding: '0.2rem 0.5rem', backgroundColor: '#fce7f3', color: '#be185d', borderRadius: '4px', marginLeft: '0.75rem', textTransform: 'none', letterSpacing: 'normal', fontWeight: 600 }}>Escrow</span>
                   </h3>
                 </div>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '1rem', justifyContent: 'center' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '1.25rem', alignItems: 'start', justifyItems: 'center' }}>
                   {escrowVisualData.map(entityData => (
-                    <div key={entityData.id} style={{ textAlign: 'center', flex: '1', minWidth: '160px', maxWidth: '260px', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-                      <div style={{ marginBottom: '1.5rem', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'flex-end' }}>
-                        <div style={{ fontSize: '1rem', fontWeight: 700, color: 'var(--text)', wordWrap: 'break-word', textAlign: 'center', maxWidth: '180px' }}>
+                    <div key={entityData.id} style={{ textAlign: 'center', width: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+                      <div style={{ minHeight: '3.2rem', marginBottom: '1rem', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'flex-end' }}>
+                        <div style={{ fontSize: '1rem', lineHeight: 1.35, fontWeight: 700, color: 'var(--text)', wordWrap: 'break-word', textAlign: 'center', maxWidth: '240px' }}>
                           {entityData.name}
                         </div>
                       </div>
@@ -2149,11 +2149,11 @@ const CompanyDashboard: React.FC = () => {
                   Total: {formatCurrency(adminExpenses.reduce((sum, e) => sum + (parseFloat(e.amount) || 0), 0))} / {formatCurrency((Number(companyProfile?.admin_budget) || 0) + companyEntities.reduce((sum, e) => sum + (Number(e.admin_budget) || 0), 0))}
                 </span>
               </div>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '1rem', justifyContent: 'center' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '1.25rem', alignItems: 'start', justifyItems: 'center' }}>
                 {adminExpenseVisualData.length > 0 ? adminExpenseVisualData.map(entityData => (
-                  <div key={entityData.id} style={{ textAlign: 'center', flex: '1', minWidth: '160px', maxWidth: '260px', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-                    <div style={{ marginBottom: '1.5rem', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'flex-end' }}>
-                      <div style={{ fontSize: '1rem', fontWeight: 700, color: 'var(--text)', wordWrap: 'break-word', textAlign: 'center', maxWidth: '180px' }}>
+                  <div key={entityData.id} style={{ textAlign: 'center', width: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+                    <div style={{ minHeight: '3.2rem', marginBottom: '1rem', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'flex-end' }}>
+                      <div style={{ fontSize: '1rem', lineHeight: 1.35, fontWeight: 700, color: 'var(--text)', wordWrap: 'break-word', textAlign: 'center', maxWidth: '240px' }}>
                         {entityData.name}
                       </div>
                     </div>
@@ -2200,12 +2200,12 @@ const CompanyDashboard: React.FC = () => {
               </span>
             </div>
 
-            <div style={{ display: 'flex', justifyContent: 'space-evenly', flexWrap: 'wrap', gap: '1rem' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '1.25rem', alignItems: 'start', justifyItems: 'center' }}>
               {foundationUtilisationVisualData.length > 0 ? foundationUtilisationVisualData.map(entityData => (
-                <div key={entityData.id} style={{ textAlign: 'center', flex: '1', minWidth: '160px', maxWidth: '260px', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+                <div key={entityData.id} style={{ textAlign: 'center', width: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
                   {/* Name Only */}
-                  <div style={{ marginBottom: '1.5rem', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'flex-end' }}>
-                    <div style={{ fontSize: '1rem', fontWeight: 700, color: 'var(--text)', wordWrap: 'break-word', textAlign: 'center', maxWidth: '180px' }}>
+                  <div style={{ minHeight: '3.2rem', marginBottom: '1rem', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'flex-end' }}>
+                    <div style={{ fontSize: '1rem', lineHeight: 1.35, fontWeight: 700, color: 'var(--text)', wordWrap: 'break-word', textAlign: 'center', maxWidth: '240px' }}>
                       {entityData.name}
                     </div>
                   </div>
@@ -2270,10 +2270,10 @@ const CompanyDashboard: React.FC = () => {
               {(() => {
                 const entityData = entityMandateVisualData.find(e => e.id === 'foundation_direct')!;
                 return (
-                  <div key={entityData.id} style={{ textAlign: 'center', width: '260px', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+                  <div key={entityData.id} style={{ textAlign: 'center', width: '100%', maxWidth: '460px', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
                     {/* Name Only */}
-                    <div style={{ marginBottom: '1.5rem', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'flex-end' }}>
-                      <div style={{ fontSize: '1rem', fontWeight: 700, color: 'var(--text)', wordWrap: 'break-word', textAlign: 'center', maxWidth: '180px' }}>
+                    <div style={{ marginBottom: '0.75rem', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'flex-end', width: '100%' }}>
+                      <div style={{ fontSize: '1rem', lineHeight: 1.35, fontWeight: 700, color: 'var(--text)', wordWrap: 'break-word', textAlign: 'center', maxWidth: '100%' }}>
                         {entityData.name}
                       </div>
                     </div>
@@ -2481,11 +2481,11 @@ const CompanyDashboard: React.FC = () => {
                   </div>
                 </div>
               </div>
-              <div style={{ display: 'flex', justifyContent: 'space-evenly', flexWrap: 'wrap', gap: '1rem' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '1.25rem', alignItems: 'start', justifyItems: 'center' }}>
                 {companyComplianceVisualData.entities.length > 0 ? companyComplianceVisualData.entities.map(companyData => (
-                  <div key={companyData.id} style={{ textAlign: 'center', flex: '1', minWidth: '160px', maxWidth: '260px', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-                    <div style={{ marginBottom: '1.5rem', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'flex-end' }}>
-                      <div style={{ fontSize: '1rem', fontWeight: 700, color: 'var(--text)', wordWrap: 'break-word', textAlign: 'center', maxWidth: '180px' }}>
+                  <div key={companyData.id} style={{ textAlign: 'center', width: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+                    <div style={{ minHeight: '3.2rem', marginBottom: '0.75rem', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'flex-end' }}>
+                      <div style={{ fontSize: '1rem', lineHeight: 1.35, fontWeight: 700, color: 'var(--text)', wordWrap: 'break-word', textAlign: 'center', maxWidth: '250px' }}>
                         {companyData.name}
                       </div>
                     </div>
@@ -2680,9 +2680,9 @@ const CompanyDashboard: React.FC = () => {
                     </div>
                   </div>
                   <div style={{ display: 'flex', justifyContent: 'center' }}>
-                    <div style={{ textAlign: 'center', width: '260px', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-                  <div style={{ marginBottom: '0', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'flex-end' }}>
-                    <div style={{ fontSize: '1rem', fontWeight: 700, color: 'var(--text)', wordWrap: 'break-word', textAlign: 'center', maxWidth: '180px' }}>
+                    <div style={{ textAlign: 'center', width: '100%', maxWidth: '340px', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+                  <div style={{ marginBottom: '0.5rem', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'flex-end', width: '100%' }}>
+                    <div style={{ fontSize: '1rem', lineHeight: 1.35, fontWeight: 700, color: 'var(--text)', wordWrap: 'break-word', textAlign: 'center', maxWidth: '100%' }}>
                       {foundationComplianceVisualData.name}
                     </div>
                   </div>
@@ -2865,7 +2865,7 @@ const CompanyDashboard: React.FC = () => {
                 </div>
               )}
               
-              <div style={companyProfile?.setup_type === 'single' ? { padding: '1.5rem', display: 'flex', flexDirection: 'column', alignItems: 'center', flex: 1, justifyContent: 'flex-start' } : { display: 'flex', justifyContent: 'space-evenly', flexWrap: 'wrap', gap: '1rem' }}>
+              <div style={companyProfile?.setup_type === 'single' ? { padding: '1.5rem', display: 'flex', flexDirection: 'column', alignItems: 'center', flex: 1, justifyContent: 'flex-start' } : { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '1.25rem', alignItems: 'start', justifyItems: 'center' }}>
                 {companyProfile?.setup_type === 'single' && (
                   <div style={{ display: 'flex', gap: '0.5rem', fontSize: '0.7rem', fontWeight: 600, flexWrap: 'nowrap', justifyContent: 'center', marginBottom: '1rem', width: '100%' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>

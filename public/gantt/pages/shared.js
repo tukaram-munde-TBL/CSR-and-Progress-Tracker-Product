@@ -35,8 +35,17 @@ window.supabaseClientReady = new Promise(resolve => {
     let cfg = null;
     const isLocal = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
 
+    // Step 0: Instant sessionStorage cache hit (pre-seeded by Gateway or previous Gantt page)
+    try {
+        const cached = sessionStorage.getItem('gantt_supabase_cfg_v1');
+        if (cached) {
+            const parsed = JSON.parse(cached);
+            if (parsed && parsed.url && parsed.anonKey) cfg = parsed;
+        }
+    } catch (e) {}
+
     // Step 1: Localhost fallback — load config.local.json first if on local
-    if (isLocal) {
+    if (!cfg && isLocal) {
         try {
             const res = await fetch('./config.local.json');
             if (res.ok) cfg = await res.json();
@@ -49,6 +58,10 @@ window.supabaseClientReady = new Promise(resolve => {
             const res = await fetch('/api/config');
             if (res.ok) cfg = await res.json();
         } catch (e) { /* not on Vercel */ }
+    }
+
+    if (cfg && cfg.url && cfg.anonKey) {
+        try { sessionStorage.setItem('gantt_supabase_cfg_v1', JSON.stringify(cfg)); } catch (e) {}
     }
 
     if (!cfg || !cfg.url || !cfg.anonKey) {
@@ -107,9 +120,15 @@ function canShowAppSwitcher(role, clientObj) {
     const client = clientObj || (window.globalClients && window.currentClientId
         ? window.globalClients.find(c => c.id === window.currentClientId)
         : null);
-    if (!client) return false;
-    const appAccess = String(client.app_access || '').toLowerCase().trim();
-    return appAccess === 'both' || (client.has_csr_access === true && client.has_gantt_access === true);
+    const hasAccessOn = (c) => {
+        if (!c) return false;
+        const appAccess = String(c.app_access || '').toLowerCase().trim();
+        return appAccess === 'both' || (c.has_csr_access === true && c.has_gantt_access === true);
+    };
+    if (window.orgHasCsrAccess === true) return true;
+    if (hasAccessOn(client)) return true;
+    if (Array.isArray(window.clientPhases) && window.clientPhases.some(hasAccessOn)) return true;
+    return false;
 }
 
 function updateAppSwitcherButton(role, clientObj) {
@@ -226,6 +245,278 @@ function updateHeaderProfile(user, role, fullName) {
     }
 }
 
+window.clientPhases = [];
+
+function clearPhaseLocalStorageCache() {
+    localStorage.removeItem('selectedClientIntent');
+    localStorage.removeItem('selectedClientIntentTitle');
+    localStorage.removeItem('selectedClientOutcomes');
+    localStorage.removeItem('selectedClientOutcomesTitle');
+    localStorage.removeItem('selectedClientBgImages');
+    localStorage.removeItem('selectedClientLogo');
+    localStorage.removeItem('selectedClientName');
+    localStorage.removeItem('selectedProjectName');
+}
+
+function formatGanttPhaseOptionLabel(p) {
+    if (!p) return 'Phase 1';
+    const base = p.phase_label || (p.parent_company_id ? 'Phase 2' : 'Phase 1');
+    const fy = p.financial_year ? ` • ${p.financial_year}` : '';
+    const st = p.phase_status ? ` (${p.phase_status})` : '';
+    return `${base}${fy}${st}`;
+}
+
+function sortClientPhases(phases) {
+    return [...(phases || [])].sort((a, b) => {
+        const ao = Number(a.phase_order) || (a.parent_company_id ? 2 : 1);
+        const bo = Number(b.phase_order) || (b.parent_company_id ? 2 : 1);
+        if (ao !== bo) return ao - bo;
+        return String(a.created_at || '').localeCompare(String(b.created_at || ''));
+    });
+}
+
+function pickDefaultPhase(phases) {
+    const sorted = sortClientPhases(phases);
+    if (sorted.length === 0) return null;
+    const active = sorted.filter(p => String(p.phase_status || 'Active').toLowerCase() !== 'completed');
+    return active.length > 0 ? active[active.length - 1] : sorted[sorted.length - 1];
+}
+
+async function loadClientPhasesForClient(clientId) {
+    if (!clientId || !window.supabaseClient) return [];
+    try {
+        let currentRow = (window.globalClients || []).find(c => c.id === clientId) || null;
+        if (!currentRow) {
+            const { data, error } = await window.supabaseClient
+                .from('companies')
+                .select('*')
+                .eq('id', clientId)
+                .maybeSingle();
+            if (error || !data) return [];
+            currentRow = data;
+        }
+
+        const rootId = currentRow.parent_company_id || currentRow.id;
+
+        const { data: familyRows, error: famErr } = await window.supabaseClient
+            .from('companies')
+            .select('*')
+            .or(`id.eq.${rootId},parent_company_id.eq.${rootId}`);
+
+        const rows = (!famErr && familyRows && familyRows.length > 0) ? familyRows : [currentRow];
+        rows.forEach(r => {
+            if (!window.globalClients.find(gc => gc.id === r.id)) {
+                window.globalClients.push(r);
+            }
+        });
+
+        window.orgHasCsrAccess = rows.some(r => String(r.app_access || '').toLowerCase().trim() === 'both' || r.has_csr_access === true);
+
+        let ganttPhases = rows.filter(c => {
+            const acc = String(c.app_access || '').toLowerCase().trim();
+            return acc === 'gantt' || acc === 'both' || c.has_gantt_access === true;
+        });
+
+        if (ganttPhases.length > 1) {
+            const { data: gpRows } = await window.supabaseClient
+                .from('gantt_projects')
+                .select('client_id')
+                .in('client_id', ganttPhases.map(p => p.id));
+            const projClientIds = new Set((gpRows || []).map(p => p.client_id));
+            const realTrackers = ganttPhases.filter(p => {
+                const isCsrShell = String(p.app_access || '').toLowerCase().trim() === 'both' || p.has_csr_access === true;
+                if (!isCsrShell) return true;
+                return projClientIds.has(p.id);
+            });
+            if (realTrackers.length > 0) {
+                ganttPhases = realTrackers;
+            }
+        }
+
+        return sortClientPhases(ganttPhases.length > 0 ? ganttPhases : [currentRow]);
+    } catch (e) {
+        return [];
+    }
+}
+
+window.switchGanttPhase = function(newClientId) {
+    if (!newClientId || newClientId === window.currentClientId) return;
+    if (Array.isArray(window.clientPhases) && window.clientPhases.length > 0) {
+        const allowed = window.clientPhases.some(p => p.id === newClientId);
+        if (!allowed) return;
+    }
+    clearPhaseLocalStorageCache();
+    const targetPhase = (window.clientPhases || []).find(p => p.id === newClientId);
+    if (targetPhase) {
+        localStorage.setItem('selectedClientName', targetPhase.name || '');
+        localStorage.setItem('selectedProjectName', targetPhase.name || '');
+        localStorage.setItem('selectedClientObj', JSON.stringify(targetPhase));
+    }
+    localStorage.setItem('selectedClientId', newClientId);
+    window.currentClientId = newClientId;
+    window.location.reload();
+};
+
+function renderCompletedPhaseBanner(phases, activePhase) {
+    const existingBanner = document.getElementById('gantt-completed-phase-banner');
+    if (existingBanner) existingBanner.remove();
+
+    if (!activePhase || String(activePhase.phase_status || '').toLowerCase() !== 'completed') return;
+
+    const mainContent = document.querySelector('main.main-content');
+    if (!mainContent) return;
+
+    const banner = document.createElement('div');
+    banner.id = 'gantt-completed-phase-banner';
+    banner.style.cssText = "display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; background: #ecfdf5; border: 1px solid #a7f3d0; border-left: 4px solid #10b981; color: #065f46; padding: 11px 18px; border-radius: 10px; margin: 0 0 2rem 0; font-family: 'Philosopher', sans-serif; font-size: 0.92rem; font-weight: 700; box-shadow: 0 2px 8px rgba(16, 185, 129, 0.08);";
+
+    const phaseTag = formatPhaseBadgeText(activePhase);
+    const leftHtml = `<div style="display:flex; align-items:center; gap:8px;">
+        <i class="fas fa-check-circle" style="color:#10b981; font-size:1.05rem;"></i>
+        <span>Completed Phase — You are viewing <strong>${window.esc(phaseTag)}</strong> (marked Completed).</span>
+    </div>`;
+
+    const activeSibling = (phases || []).find(p => p.id !== activePhase.id && String(p.phase_status || 'Active').toLowerCase() !== 'completed');
+    const rightBtn = activeSibling
+        ? `<button type="button" onclick="window.switchGanttPhase('${window.esc(activeSibling.id)}')" style="background:#047857; color:#ffffff; border:none; padding:6px 14px; border-radius:8px; font-weight:700; font-size:0.82rem; cursor:pointer; font-family:'Philosopher', sans-serif; white-space:nowrap;">
+            Open ${window.esc(formatPhaseBadgeText(activeSibling))} <i class="fas fa-arrow-right" style="margin-left:4px;"></i>
+           </button>`
+        : '';
+
+    banner.innerHTML = leftHtml + rightBtn;
+
+    const clientSelector = document.querySelector('.client-selector-container');
+    const clientBar = document.getElementById('client-phase-switcher-bar');
+    const mobileTitle = mainContent.querySelector('.mobile-project-title');
+    if (clientSelector && clientSelector.parentNode === mainContent) {
+        clientSelector.insertAdjacentElement('afterend', banner);
+    } else if (clientBar && clientBar.parentNode === mainContent) {
+        clientBar.insertAdjacentElement('afterend', banner);
+    } else if (mobileTitle && mobileTitle.parentNode === mainContent) {
+        mobileTitle.insertAdjacentElement('afterend', banner);
+    } else {
+        mainContent.insertBefore(banner, mainContent.firstChild);
+    }
+}
+
+function formatPhaseBadgeText(p) {
+    if (!p) return 'Phase 1';
+    const base = p.phase_label || (p.parent_company_id ? 'Phase 2' : 'Phase 1');
+    return p.financial_year ? `${base} • ${p.financial_year}` : base;
+}
+
+function renderGanttPhaseSwitcher() {
+    if (document.getElementById('select-client-page')) return;
+    const phases = window.clientPhases || [];
+    const activePhase = phases.find(p => p.id === window.currentClientId) || phases[0] || null;
+    const isCompletedPhase = Boolean(activePhase && String(activePhase.phase_status || '').toLowerCase() === 'completed');
+
+    const existing = document.getElementById('gantt-phase-switcher-wrap');
+    if (existing) existing.remove();
+    const existingClientBar = document.getElementById('client-phase-switcher-bar');
+    if (existingClientBar) existingClientBar.remove();
+
+    renderCompletedPhaseBanner(phases, activePhase);
+
+    if (phases.length <= 1 && !isCompletedPhase) return;
+
+    const makeSelect = () => {
+        const select = document.createElement('select');
+        select.id = 'gantt-phase-select';
+        select.setAttribute('aria-label', 'Switch Project Phase or Financial Year');
+        select.style.cssText = "appearance: none; -webkit-appearance: none; background: url('data:image/svg+xml;utf8,<svg fill=%22%23004D99%22 height=%2220%22 viewBox=%220 0 24 24%22 width=%2220%22 xmlns=%22http://www.w3.org/2000/svg%22><path d=%22M7 10l5 5 5-5z%22/></svg>') no-repeat right 10px center / 18px 18px #ffffff; padding: 8px 34px 8px 12px; border-radius: 8px; border: 1.5px solid rgba(0, 77, 153, 0.25); color: #1e3a8a; font-weight: 700; font-size: 0.88rem; cursor: pointer; outline: none; font-family: 'Philosopher', sans-serif; box-shadow: 0 2px 6px rgba(15, 23, 42, 0.05);";
+        phases.forEach(p => {
+            const opt = document.createElement('option');
+            opt.value = p.id;
+            opt.textContent = formatGanttPhaseOptionLabel(p);
+            if (p.id === window.currentClientId) opt.selected = true;
+            select.appendChild(opt);
+        });
+        select.onchange = () => window.switchGanttPhase(select.value);
+        return select;
+    };
+
+    const wrap = document.createElement('div');
+    wrap.id = 'gantt-phase-switcher-wrap';
+    wrap.style.cssText = 'display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap;';
+
+    if (isCompletedPhase) {
+        const badge = document.createElement('span');
+        badge.className = 'gantt-completed-phase-pill';
+        badge.style.cssText = "display: inline-flex; align-items: center; gap: 5px; padding: 5px 11px; border-radius: 9999px; font-size: 0.8rem; font-weight: 700; background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; font-family: 'Philosopher', sans-serif; white-space: nowrap;";
+        badge.innerHTML = '<i class="fas fa-check-circle"></i> Completed Phase';
+        wrap.appendChild(badge);
+    }
+
+    if (phases.length > 1) {
+        const label = document.createElement('span');
+        label.style.cssText = "font-size: 0.84rem; font-weight: 700; color: #475569; font-family: 'Philosopher', sans-serif; white-space: nowrap;";
+        label.innerHTML = '<i class="fas fa-layer-group" style="color: var(--primary-blue); margin-right: 4px;"></i> Phase / FY:';
+
+        wrap.appendChild(label);
+        wrap.appendChild(makeSelect());
+    }
+
+    // 1) Admin dashboard: mount inside .client-selector-container right beside Switch Client
+    const clientSelector = document.querySelector('.client-selector-container');
+    if (clientSelector) {
+        const rightGroup = clientSelector.querySelector('div:last-child');
+        if (rightGroup) {
+            rightGroup.style.flexWrap = 'wrap';
+            rightGroup.style.alignItems = 'center';
+            rightGroup.insertBefore(wrap, rightGroup.firstChild);
+            return;
+        }
+    }
+
+    // 2) Sub-pages (Time Log / Expense Tracker / MOM Tracker): mount in .back-nav-bar
+    const backNav = document.querySelector('.back-nav-bar');
+    if (backNav) {
+        backNav.style.display = 'flex';
+        backNav.style.justifyContent = 'space-between';
+        backNav.style.alignItems = 'center';
+        backNav.style.flexWrap = 'wrap';
+        backNav.style.gap = '12px';
+        backNav.appendChild(wrap);
+        return;
+    }
+
+    // 3) Client dashboard: render sleek card bar cleanly spaced above Hero / Dashboard
+    const mainContent = document.querySelector('main.main-content');
+    const heroSection = document.querySelector('.hero-section');
+    if (mainContent && phases.length > 1) {
+        const bar = document.createElement('div');
+        bar.id = 'client-phase-switcher-bar';
+        bar.className = 'card';
+        const barBottomMargin = isCompletedPhase ? '1.25rem' : '2rem';
+        bar.style.cssText = `padding: 1.15rem 1.75rem; margin: 0 0 ${barBottomMargin} 0 !important; display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; box-shadow: 0 4px 14px rgba(15, 23, 42, 0.05);`;
+
+        const titleLeft = document.createElement('div');
+        titleLeft.style.cssText = "display: flex; align-items: center; gap: 10px; font-family: 'Philosopher', sans-serif; color: var(--primary-blue); font-weight: 700; font-size: 1.12rem;";
+        titleLeft.innerHTML = `<i class="fas fa-building"></i> <span>${window.esc((activePhase && activePhase.name) || 'Project Workspace')}</span>`;
+
+        bar.appendChild(titleLeft);
+        bar.appendChild(wrap);
+
+        const bannerEl = document.getElementById('gantt-completed-phase-banner');
+        const mobileTitle = mainContent.querySelector('.mobile-project-title');
+        if (bannerEl && bannerEl.parentNode === mainContent) {
+            mainContent.insertBefore(bar, bannerEl);
+        } else if (mobileTitle && mobileTitle.parentNode === mainContent) {
+            mobileTitle.insertAdjacentElement('afterend', bar);
+        } else if (heroSection && heroSection.parentNode === mainContent) {
+            mainContent.insertBefore(bar, heroSection);
+        } else {
+            mainContent.insertBefore(bar, mainContent.firstChild);
+        }
+
+        if (heroSection) {
+            heroSection.style.marginTop = '0';
+        }
+    }
+}
+window.renderGanttPhaseSwitcher = renderGanttPhaseSwitcher;
+
 async function checkAuthAndRedirect(requiredRole) {
     await window.supabaseClientReady;
     const { data: { session } } = await window.supabaseClient.auth.getSession();
@@ -233,23 +524,54 @@ async function checkAuthAndRedirect(requiredRole) {
         window.location.href = '../../';
         return;
     }
-    const { role, name, client_id, assigned_projects } = await fetchUserRole(session.user.id);
+    const [{ role, name, client_id, assigned_projects }, preloadedPhases] = await Promise.all([
+        fetchUserRole(session.user.id),
+        window.currentClientId ? loadClientPhasesForClient(window.currentClientId) : Promise.resolve(null)
+    ]);
 
-    // If a client, company user, or viewer logs in, force their selectedClientId to their own assigned client/company
+    // If a client, company user, or viewer logs in, scope them strictly to their org's allowed phase(s)
     if (role === 'client' || role === 'Company User' || role === 'Viewer') {
         const previousClientId = localStorage.getItem('selectedClientId');
-        let effectiveClientId = client_id;
+        let baseClientId = client_id;
 
-        if (!effectiveClientId && window.supabaseClient) {
-            const { data: companyLink } = await window.supabaseClient
+        if (!baseClientId && window.supabaseClient) {
+            const { data: companyLinks } = await window.supabaseClient
                 .from('company_users')
                 .select('company_id')
                 .eq('user_id', session.user.id)
+                .order('created_at', { ascending: true })
+                .limit(1);
+
+            if (companyLinks && companyLinks.length > 0 && companyLinks[0].company_id) {
+                baseClientId = companyLinks[0].company_id;
+            }
+        }
+
+        if (!baseClientId && Array.isArray(assigned_projects) && assigned_projects.length > 0 && window.supabaseClient) {
+            const { data: gp } = await window.supabaseClient
+                .from('gantt_projects')
+                .select('client_id')
+                .in('id', assigned_projects)
+                .not('client_id', 'is', null)
                 .limit(1)
                 .maybeSingle();
+            if (gp && gp.client_id) baseClientId = gp.client_id;
+        }
 
-            if (companyLink && companyLink.company_id) {
-                effectiveClientId = companyLink.company_id;
+        const preloadedMatchesClient = baseClientId && Array.isArray(preloadedPhases) && preloadedPhases.some(p => p.id === baseClientId);
+        window.clientPhases = preloadedMatchesClient
+            ? preloadedPhases
+            : (baseClientId ? await loadClientPhasesForClient(baseClientId) : []);
+
+        let effectiveClientId = baseClientId;
+        if (window.clientPhases.length > 0) {
+            // Allow staying on a user-selected phase ONLY if it belongs to this same organization tree
+            const prevMatchesOrg = previousClientId && window.clientPhases.some(p => p.id === previousClientId);
+            if (prevMatchesOrg) {
+                effectiveClientId = previousClientId;
+            } else {
+                const defaultPhase = pickDefaultPhase(window.clientPhases);
+                effectiveClientId = defaultPhase ? defaultPhase.id : baseClientId;
             }
         }
 
@@ -263,17 +585,12 @@ async function checkAuthAndRedirect(requiredRole) {
             return;
         }
 
-        // If switching from a different client, clear stale cached intent/outcomes
+        // If switching from a different client/phase, clear stale cached intent/outcomes
         if (previousClientId && previousClientId !== effectiveClientId) {
-            localStorage.removeItem('selectedClientIntent');
-            localStorage.removeItem('selectedClientIntentTitle');
-            localStorage.removeItem('selectedClientOutcomes');
-            localStorage.removeItem('selectedClientOutcomesTitle');
-            localStorage.removeItem('selectedClientBgImages');
-            localStorage.removeItem('selectedClientLogo');
-            localStorage.removeItem('selectedClientName');
-            localStorage.removeItem('selectedProjectName');
+            clearPhaseLocalStorageCache();
         }
+    } else if (window.currentClientId) {
+        window.clientPhases = preloadedPhases || await loadClientPhasesForClient(window.currentClientId);
     }
 
     // SECURITY: Lock window.currentRole to a read-only property after
@@ -303,17 +620,22 @@ async function checkAuthAndRedirect(requiredRole) {
     updateHeaderProfile(session.user, role, name);
     updateAppSwitcherButton(role, null);
 
-    // FAST FIRST-LOAD: Immediately fetch the current client's data and populate
-    // intent/outcomes without waiting for the slower generic fetchClients() call.
+    // FAST FIRST-LOAD: Reuse already-loaded client row from clientPhases / globalClients
+    // instead of firing a duplicate roundtrip query on every page load.
     const cid = window.currentClientId;
     if (cid && window.supabaseClient) {
-        const { data: clientData } = await window.supabaseClient
-            .from('companies')
-            .select('*')
-            .eq('id', cid)
-            .single();
+        let clientData = (window.clientPhases || []).find(c => c.id === cid)
+            || (window.globalClients || []).find(c => c.id === cid)
+            || null;
+        if (!clientData) {
+            const { data } = await window.supabaseClient
+                .from('companies')
+                .select('*')
+                .eq('id', cid)
+                .single();
+            clientData = data;
+        }
         if (clientData) {
-            // Store in globalClients so updateHeaderLogo can find it later
             if (!window.globalClients.find(c => c.id === clientData.id)) {
                 window.globalClients.push(clientData);
             }
@@ -321,6 +643,8 @@ async function checkAuthAndRedirect(requiredRole) {
             updateAppSwitcherButton(role, clientData);
         }
     }
+
+    renderGanttPhaseSwitcher();
 
     const isAdminRole = ['admin', 'global_admin', 'project_admin'].includes(role);
     if (requiredRole === 'admin' && !isAdminRole) {
@@ -479,6 +803,11 @@ window.updateHeaderLogo = function(clientId) {
         }
         localStorage.setItem('selectedClientName', client.name || '');
         localStorage.setItem('selectedClientObj', JSON.stringify(client));
+
+        const clientDisplayEl = document.getElementById('current-client-display');
+        if (clientDisplayEl) {
+            clientDisplayEl.innerHTML = `<i class="fas fa-building"></i> ${window.esc ? window.esc(client.name || '') : (client.name || '')}`;
+        }
         
         const mapSubtitleEl = document.getElementById('dynamic-map-subtitle');
         if (mapSubtitleEl) {
@@ -581,14 +910,14 @@ window.updateHeaderLogo = function(clientId) {
                         if (!document.getElementById('select-client-page')) {
                             if (headerTitle) { headerTitle.innerText = data.name; headerTitle.style.opacity = '1'; }
                             if (mobileTitle) mobileTitle.innerText = data.name;
-                            document.title = data.name + ' - TBL Gantt Tracker';
+                            document.title = data.name + ' - TBL Progress Tracker';
                         }
                         localStorage.setItem('selectedProjectName', data.name);
                     } else {
                         if (!document.getElementById('select-client-page')) {
                             if (headerTitle) { headerTitle.innerText = client.name; headerTitle.style.opacity = '1'; } // Fallback to client name
                             if (mobileTitle) mobileTitle.innerText = client.name;
-                            document.title = client.name + ' - TBL Gantt Tracker';
+                            document.title = client.name + ' - TBL Progress Tracker';
                         }
                         localStorage.setItem('selectedProjectName', client.name);
                     }
@@ -800,7 +1129,7 @@ function fastRestoreHeader() {
             mobileTitle.innerText = cachedProjName;
         }
         if (!document.getElementById('select-client-page')) {
-            document.title = cachedProjName + ' - TBL Gantt Tracker';
+            document.title = cachedProjName + ' - TBL Progress Tracker';
         }
     }
     
@@ -936,8 +1265,19 @@ window.toggleMobileMenu = function() {
             }
         }
 
-        // 4. Actions (Switch Client / Logout)
+        // 4. Actions (Phase / FY Switcher, App Switcher, Switch Client, Logout)
         content += `<div style="display: flex; flex-direction: column; gap: 10px;">`;
+        if (Array.isArray(window.clientPhases) && window.clientPhases.length > 1 && !window.location.href.includes('select-client')) {
+            content += `<div style="display:flex; flex-direction:column; gap:6px; margin-bottom:4px;">
+                <label style="font-size:0.78rem; font-weight:700; color:#475569;"><i class="fas fa-layer-group" style="color:var(--primary-blue); margin-right:4px;"></i> Phase / FY</label>
+                <select onchange="window.switchGanttPhase(this.value)" style="width:100%; padding:10px 12px; border-radius:8px; border:1px solid #cbd5e1; font-weight:700; color:#1e3a8a; background:#f8fafc; font-family:'Philosopher', sans-serif;">
+                    ${window.clientPhases.map(p => `<option value="${window.esc(p.id)}" ${p.id === window.currentClientId ? 'selected' : ''}>${window.esc(formatGanttPhaseOptionLabel(p))}</option>`).join('')}
+                </select>
+            </div>`;
+        }
+        if (canShowAppSwitcher(window.currentRole, null)) {
+            content += `<a href="/client/gateway?switch=1" style="width: 100%; text-decoration: none; border: none; padding: 12px; border-radius: 8px; background: #219653; color: #ffffff; font-weight: 700; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px; box-sizing: border-box;"><i class="fas fa-th"></i> App Switcher</a>`;
+        }
         const isAdminRole = ['admin', 'global_admin', 'project_admin'].includes(window.currentRole);
         if (isAdminRole && !window.location.href.includes('select-client')) {
             content += `<button onclick="window.location.href='select-client.html'" style="width: 100%; border: none; padding: 12px; border-radius: 8px; background: #f8fafc; color: var(--primary-blue); font-weight: 700; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px; border: 1px solid #e2e8f0; transition: background 0.2s;"><i class="fas fa-exchange-alt"></i> Switch Client</button>`;

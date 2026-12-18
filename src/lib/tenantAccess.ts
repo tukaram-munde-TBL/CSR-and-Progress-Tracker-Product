@@ -32,12 +32,14 @@ export async function resolveUserCompanyContext(
     assignedProjects = prof?.assigned_projects ?? null;
   }
 
-  const { data: companyLink } = await supabase
+  const { data: companyLinks } = await supabase
     .from('company_users')
     .select('company_id')
     .eq('user_id', userId)
-    .maybeSingle();
+    .order('created_at', { ascending: true })
+    .limit(1);
 
+  const companyLink = companyLinks && companyLinks.length > 0 ? companyLinks[0] : null;
   let companyId: string | null = companyLink?.company_id || clientId || null;
 
   // Fallback for Gantt users linked only via assigned_projects

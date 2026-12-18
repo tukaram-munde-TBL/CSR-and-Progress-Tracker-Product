@@ -333,7 +333,8 @@ const AppContent: React.FC = () => {
                                 discoveredRole = 'NGO User';
                             } else {
                                 // 2. Check Company links
-                                const { data: companyLink } = await supabase.from('company_users').select('company_id').eq('user_id', sessionUser.id).maybeSingle();
+                                const { data: companyLinks } = await supabase.from('company_users').select('company_id').eq('user_id', sessionUser.id).order('created_at', { ascending: true }).limit(1);
+                                const companyLink = companyLinks && companyLinks.length > 0 ? companyLinks[0] : null;
                                 if (companyLink) {
                                     discoveredRole = 'Company User';
                                 }
@@ -609,7 +610,7 @@ const AppContent: React.FC = () => {
             if (!window.location.pathname.startsWith('/gantt')) {
                 const role = userProfile?.role?.toLowerCase() || '';
                 const isAdminLike = ['admin', 'global_admin', 'project_admin'].includes(role);
-                if (!isAdminLike) {
+                if (!isAdminLike && !localStorage.getItem('selectedClientId')) {
                     localStorage.setItem('selectedClientId', userProfile.company_id);
                 }
                 const ganttPath = isAdminLike
@@ -717,7 +718,7 @@ const AppContent: React.FC = () => {
         if (!location.pathname.startsWith('/gantt/')) {
             const origRole = userProfile?.role?.toLowerCase() || '';
             const isAdminLike = ['admin', 'global_admin', 'project_admin'].includes(origRole);
-            if (!isAdminLike) {
+            if (!isAdminLike && !localStorage.getItem('selectedClientId')) {
                 localStorage.setItem('selectedClientId', userProfile.company_id);
             }
             window.location.replace(isAdminLike ? '/gantt/pages/select-client.html' : '/gantt/pages/client.html');
@@ -822,6 +823,23 @@ const AppContent: React.FC = () => {
         return (
             <AuthProvider userRole={userRole} userProfile={userProfile}>
                 <Gateway />
+            </AuthProvider>
+        );
+    }
+
+    // Public marketing/calculator pages already render their own header & footer
+    const standalonePublicPaths = ['/', '/why', '/what', '/how', '/contact-us', '/calculator'];
+    if (standalonePublicPaths.includes(location.pathname)) {
+        return (
+            <AuthProvider userRole={userRole} userProfile={userProfile}>
+                <Routes>
+                    <Route path="/" element={<Home />} />
+                    <Route path="/contact-us" element={<ContactUs />} />
+                    <Route path="/calculator" element={<CSRCalculator />} />
+                    <Route path="/why" element={<Why />} />
+                    <Route path="/what" element={<What />} />
+                    <Route path="/how" element={<How />} />
+                </Routes>
             </AuthProvider>
         );
     }
@@ -962,8 +980,14 @@ const AppContent: React.FC = () => {
                     )}
                     {(userRole === 'admin' || userRole === 'super_admin') && (
                         <nav className={`header-nav ${isMobileMenuOpen ? 'mobile-open' : ''}`} onClick={() => setIsMobileMenuOpen(false)}>
-                            <Link to="/admin/dashboard" className={location.pathname.includes('/admin') ? 'active' : ''}>
-                                Admin Dashboard
+                            <Link
+                                to="/admin/dashboard"
+                                className={`admin-header-nav-link ${location.pathname.includes('/admin') ? 'active' : ''}`}
+                            >
+                                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                    <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+                                </svg>
+                                <span>Admin Dashboard</span>
                             </Link>
                             <div className="mobile-only mobile-actions-container">
                                 <button className="mobile-action-btn logout-btn" onClick={() => { clearSessionAndSignOut(); setIsMobileMenuOpen(false); }}>

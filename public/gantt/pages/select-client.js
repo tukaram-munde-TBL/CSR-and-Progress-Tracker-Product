@@ -19,6 +19,56 @@ window.initSelectClientPage = async function() {
 
 let editingClientId = null;
 let editingProjectId = null;
+let editingClientObj = null;
+let allGanttCompanies = [];
+let csrOnlyCompanies = [];
+let addPhaseTargetOrg = null;
+
+function getCurrentIndianFY() {
+    const now = new Date();
+    const startYear = now.getMonth() >= 3 ? now.getFullYear() : now.getFullYear() - 1;
+    return `FY ${startYear}-${String((startYear + 1) % 100).padStart(2, '0')}`;
+}
+
+function makeUniqueCompanySlug(name, phaseLabel) {
+    const clean = (s) => String(s || '')
+        .toLowerCase()
+        .trim()
+        .replace(/[^a-z0-9\s-]/g, '')
+        .replace(/\s+/g, '-')
+        .replace(/-+/g, '-')
+        .replace(/^-|-$/g, '');
+    const base = clean(name) || 'client';
+    const ph = clean(phaseLabel) || 'phase';
+    const rand = Math.random().toString(36).substring(2, 6);
+    return `${base}-${ph}-${rand}`;
+}
+
+function getOrgRootId(client) {
+    return (client && client.parent_company_id) ? client.parent_company_id : (client ? client.id : null);
+}
+
+function sortPhasesList(phases) {
+    return [...(phases || [])].sort((a, b) => {
+        const ao = Number(a.phase_order) || (a.parent_company_id ? 2 : 1);
+        const bo = Number(b.phase_order) || (b.parent_company_id ? 2 : 1);
+        if (ao !== bo) return ao - bo;
+        return String(a.created_at || '').localeCompare(String(b.created_at || ''));
+    });
+}
+
+function pickDefaultActivePhase(phases) {
+    const sorted = sortPhasesList(phases);
+    if (sorted.length === 0) return null;
+    const activeOnes = sorted.filter(p => String(p.phase_status || 'Active').toLowerCase() !== 'completed');
+    return activeOnes.length > 0 ? activeOnes[activeOnes.length - 1] : sorted[sorted.length - 1];
+}
+
+function formatPhaseShortTag(p) {
+    if (!p) return 'Phase 1';
+    const lbl = p.phase_label || (p.parent_company_id ? 'Phase 2' : 'Phase 1');
+    return p.financial_year ? `${lbl} (${p.financial_year})` : lbl;
+}
 
 async function renderClientGrid() {
     const grid = document.getElementById('clients-grid');
@@ -29,21 +79,57 @@ async function renderClientGrid() {
         return;
     }
 
-    let query = window.supabaseClient
-        .from('companies')
-        .select('*')
-        .in('app_access', ['gantt', 'both']);
-
-    const { data: clients, error } = await query.order('name');
+    const [{ data: clients, error }, { data: csrClientsData }, { data: gpRows }] = await Promise.all([
+        window.supabaseClient
+            .from('companies')
+            .select('*')
+            .or('app_access.in.(gantt,both),has_gantt_access.eq.true')
+            .order('name'),
+        window.supabaseClient
+            .from('companies')
+            .select('id, name, logo_url, has_csr_access, has_gantt_access, app_access')
+            .eq('has_csr_access', true)
+            .order('name'),
+        window.supabaseClient
+            .from('gantt_projects')
+            .select('client_id')
+    ]);
+    const projClientIds = new Set((gpRows || []).map(p => p.client_id));
 
     if (error) {
         grid.innerHTML = `<p style="color:red; text-align:center; grid-column: 1/-1;">Error loading clients: ${window.esc(error.message)}</p>`;
         return;
     }
 
-    grid.innerHTML = ''; // Clear loading
+    csrOnlyCompanies = (csrClientsData || []).filter(c => {
+        const acc = String(c.app_access || '').toLowerCase().trim();
+        return acc !== 'both' && c.has_gantt_access !== true;
+    });
 
-    let finalClients = clients || [];
+    grid.innerHTML = ''; // Clear loading
+    allGanttCompanies = clients || [];
+
+    // Group rows by organization root (parent_company_id || id)
+    const groupsMap = new Map();
+    allGanttCompanies.forEach(c => {
+        const rootId = getOrgRootId(c);
+        if (!groupsMap.has(rootId)) groupsMap.set(rootId, []);
+        groupsMap.get(rootId).push(c);
+    });
+
+    let groups = Array.from(groupsMap.entries()).map(([rootId, rawPhases]) => {
+        const sortedRaw = sortPhasesList(rawPhases);
+        const rootClient = sortedRaw.find(p => p.id === rootId) || sortedRaw[0];
+        const realPhases = sortedRaw.filter(p => {
+            if (sortedRaw.length <= 1) return true;
+            const isCsrShell = String(p.app_access || '').toLowerCase().trim() === 'both' || p.has_csr_access === true;
+            if (!isCsrShell) return true;
+            return projClientIds.has(p.id);
+        });
+        const phases = realPhases.length > 0 ? realPhases : sortedRaw;
+        const activePhase = pickDefaultActivePhase(phases);
+        return { rootId, rootClient, activePhase, phases };
+    }).sort((a, b) => String(a.rootClient.name || '').localeCompare(String(b.rootClient.name || '')));
 
     if (window.currentRole === 'project_admin') {
         const { data: { session } } = await window.supabaseClient.auth.getSession();
@@ -61,26 +147,35 @@ async function renderClientGrid() {
                     .in('id', profile.assigned_projects);
                 
                 if (assignedProjects) {
-                    const validClientIds = assignedProjects.map(p => p.client_id);
-                    finalClients = finalClients.filter(c => validClientIds.includes(c.id));
+                    const validRoots = new Set(
+                        assignedProjects
+                            .map(p => {
+                                const match = allGanttCompanies.find(c => c.id === p.client_id);
+                                return match ? getOrgRootId(match) : p.client_id;
+                            })
+                    );
+                    groups = groups.filter(g => validRoots.has(g.rootId));
                 } else {
-                    finalClients = [];
+                    groups = [];
                 }
             } else {
-                finalClients = [];
+                groups = [];
             }
         } else {
-            finalClients = [];
+            groups = [];
         }
     }
 
-    if (finalClients.length === 0 && window.currentRole === 'project_admin') {
+    if (groups.length === 0 && window.currentRole === 'project_admin') {
         grid.innerHTML = '<p style="color:#64748b; text-align:center; grid-column: 1/-1;">You have not been assigned to any projects yet.</p>';
         return;
     }
 
-    if (finalClients.length > 0) {
-        finalClients.forEach(client => {
+    if (groups.length > 0) {
+        groups.forEach(group => {
+            const client = group.rootClient;
+            const activePhase = group.activePhase;
+            const phases = group.phases;
             const card = document.createElement('div');
             card.className = 'client-card';
             card.style.position = 'relative';
@@ -102,7 +197,8 @@ async function renderClientGrid() {
             titleEl.className = 'client-name';
             titleEl.textContent = client.name || '';
 
-            if (client.logo_url) {
+            const displayLogoUrl = (activePhase && activePhase.logo_url) || client.logo_url;
+            if (displayLogoUrl) {
                 const imgEl = document.createElement('img');
                 imgEl.alt = `${client.name || ''} Logo`;
                 imgEl.className = 'client-logo';
@@ -110,13 +206,13 @@ async function renderClientGrid() {
                     imgEl.replaceWith(createLogoFallback());
                 };
                 if (typeof window.resolveClientAssetUrl === 'function') {
-                    window.resolveClientAssetUrl(client.logo_url).then((resolved) => {
-                        imgEl.src = resolved || client.logo_url;
+                    window.resolveClientAssetUrl(displayLogoUrl).then((resolved) => {
+                        imgEl.src = resolved || displayLogoUrl;
                     }).catch(() => {
                         imgEl.replaceWith(createLogoFallback());
                     });
                 } else {
-                    imgEl.src = client.logo_url;
+                    imgEl.src = displayLogoUrl;
                 }
                 card.appendChild(imgEl);
             } else {
@@ -124,7 +220,27 @@ async function renderClientGrid() {
             }
 
             card.appendChild(titleEl);
+
+            if (phases.length > 1 || (activePhase && activePhase.financial_year)) {
+                const phasePill = document.createElement('div');
+                phasePill.style.cssText = 'margin-top: 6px; display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px; border-radius: 9999px; font-size: 0.74rem; font-weight: 700; background: #eff6ff; color: #1e3a8a; border: 1px solid #bfdbfe;';
+                phasePill.textContent = phases.length > 1
+                    ? `${phases.length} Phases • ${formatPhaseShortTag(activePhase)}`
+                    : formatPhaseShortTag(activePhase);
+                card.appendChild(phasePill);
+            }
             
+            const addPhaseBtn = document.createElement('button');
+            addPhaseBtn.innerHTML = '<i class="fas fa-layer-group"></i>';
+            addPhaseBtn.style.cssText = 'position: absolute; top: 10px; right: 78px; background: none; border: none; color: #0d9488; cursor: pointer; padding: 8px; border-radius: 50%; transition: background 0.2s, color 0.2s;';
+            addPhaseBtn.title = 'Add New Phase / FY Progress Tracker';
+            addPhaseBtn.onmouseenter = () => { addPhaseBtn.style.background = '#ccfbf1'; addPhaseBtn.style.color = '#0f766e'; };
+            addPhaseBtn.onmouseleave = () => { addPhaseBtn.style.background = 'none'; addPhaseBtn.style.color = '#0d9488'; };
+            addPhaseBtn.onclick = (e) => {
+                e.stopPropagation();
+                openAddPhaseModal(client, phases);
+            };
+
             const editBtn = document.createElement('button');
             editBtn.innerHTML = '<i class="fas fa-pencil-alt"></i>';
             editBtn.style.position = 'absolute';
@@ -137,17 +253,18 @@ async function renderClientGrid() {
             editBtn.style.padding = '8px';
             editBtn.style.borderRadius = '50%';
             editBtn.style.transition = 'background 0.2s, color 0.2s';
+            editBtn.title = 'Edit Client / Phase Settings';
             editBtn.onmouseenter = () => { editBtn.style.background = '#f1f5f9'; editBtn.style.color = 'var(--primary-blue)'; };
             editBtn.onmouseleave = () => { editBtn.style.background = 'none'; editBtn.style.color = '#94a3b8'; };
             editBtn.onclick = (e) => {
                 e.stopPropagation(); // prevent card click
-                openEditClientModal(client);
+                openEditClientModal(activePhase, phases);
             };
             const deleteBtn = document.createElement('button');
             deleteBtn.innerHTML = '<i class="fas fa-trash-alt"></i>';
             deleteBtn.style.position = 'absolute';
             deleteBtn.style.top = '10px';
-            deleteBtn.style.right = '45px';
+            deleteBtn.style.right = '44px';
             deleteBtn.style.background = 'none';
             deleteBtn.style.border = 'none';
             deleteBtn.style.color = '#ef4444';
@@ -155,24 +272,26 @@ async function renderClientGrid() {
             deleteBtn.style.padding = '8px';
             deleteBtn.style.borderRadius = '50%';
             deleteBtn.style.transition = 'background 0.2s, color 0.2s';
-            deleteBtn.title = 'Delete Client';
+            deleteBtn.title = phases.length > 1 ? 'Delete Client (All Phases)' : 'Delete Client';
             deleteBtn.onmouseenter = () => { deleteBtn.style.background = '#fee2e2'; deleteBtn.style.color = '#dc2626'; };
             deleteBtn.onmouseleave = () => { deleteBtn.style.background = 'none'; deleteBtn.style.color = '#ef4444'; };
             deleteBtn.onclick = async (e) => {
                 e.stopPropagation(); // prevent card click
-                const confirmName = prompt(`⚠️ WARNING: Deleting ${client.name} will permanently delete ALL their tasks, expenses, and time logs. Type "${client.name}" to confirm:`);
+                const extraNote = phases.length > 1 ? ` (across ALL ${phases.length} phases)` : '';
+                const confirmName = prompt(`⚠️ WARNING: Deleting ${client.name}${extraNote} will permanently delete ALL their tasks, expenses, and time logs. Type "${client.name}" to confirm:`);
                 if (confirmName === client.name) {
-                    await deleteClient(client.id);
+                    await deleteClientGroup(phases);
                 } else if (confirmName !== null) {
                     alert('Client name did not match. Deletion cancelled.');
                 }
             };
             if (window.currentRole === 'admin') {
+                card.appendChild(addPhaseBtn);
                 card.appendChild(deleteBtn);
                 card.appendChild(editBtn);
             }
 
-            card.onclick = () => selectClientAndRedirect(client.id);
+            card.onclick = () => selectClientAndRedirect(activePhase.id);
             grid.appendChild(card);
         });
     }
@@ -188,9 +307,41 @@ async function renderClientGrid() {
         addCard.onclick = () => {
             editingClientId = null;
             editingProjectId = null;
+            editingClientObj = null;
+            document.getElementById('edit-phase-switcher-bar').style.display = 'none';
+            document.getElementById('btn-delete-this-phase').style.display = 'none';
+
+            const csrBar = document.getElementById('link-existing-csr-bar');
+            const csrSelect = document.getElementById('link-existing-csr-select');
+            if (csrBar && csrSelect) {
+                csrSelect.innerHTML = '<option value="">-- Create Brand-New Client (Progress Tracker Only) --</option>';
+                csrOnlyCompanies.forEach(c => {
+                    const opt = document.createElement('option');
+                    opt.value = c.id;
+                    opt.textContent = `${c.name} (CSR Only -> Enable Progress Tracker)`;
+                    csrSelect.appendChild(opt);
+                });
+                csrBar.style.display = csrOnlyCompanies.length > 0 ? 'block' : 'none';
+                csrSelect.onchange = () => {
+                    const picked = csrOnlyCompanies.find(c => c.id === csrSelect.value);
+                    if (picked) {
+                        document.getElementById('new-client-name').value = picked.name || '';
+                        if (!document.getElementById('new-client-project').value.trim()) {
+                            document.getElementById('new-client-project').value = `${picked.name} Progress Tracker`;
+                        }
+                        document.getElementById('btn-save-client').innerText = 'Enable Progress Tracker & Save';
+                    } else {
+                        document.getElementById('btn-save-client').innerText = 'Create Client';
+                    }
+                };
+            }
+
             document.getElementById('new-client-name').value = '';
             document.getElementById('new-client-project').value = '';
             document.getElementById('new-client-project').parentElement.style.display = 'block'; // Ensure it's visible for new client
+            document.getElementById('edit-phase-label').value = 'Phase 1';
+            document.getElementById('edit-phase-fy').value = getCurrentIndianFY();
+            document.getElementById('edit-phase-status').value = 'Active';
             document.getElementById('new-client-intent').value = '';
             document.getElementById('new-client-intent-title').value = '';
             document.getElementById('client-show-intent').checked = true;
@@ -245,8 +396,54 @@ window.deleteExistingBgImage = async function(imageId, btnElement) {
     }
 };
 
-async function openEditClientModal(client) {
+async function openEditClientModal(client, groupPhases) {
+    const phases = sortPhasesList(
+        groupPhases && groupPhases.length > 0
+            ? groupPhases
+            : allGanttCompanies.filter(c => getOrgRootId(c) === getOrgRootId(client))
+    );
+    const rootClient = phases.find(p => !p.parent_company_id) || phases[0] || client;
+
     editingClientId = client.id;
+    editingClientObj = client;
+
+    const switcherBar = document.getElementById('edit-phase-switcher-bar');
+    const csrLinkBar = document.getElementById('link-existing-csr-bar');
+    if (csrLinkBar) csrLinkBar.style.display = 'none';
+    const phaseSelector = document.getElementById('edit-phase-selector');
+    const modalAddPhaseBtn = document.getElementById('btn-modal-add-phase');
+    const deletePhaseBtn = document.getElementById('btn-delete-this-phase');
+
+    if (switcherBar && phaseSelector) {
+        switcherBar.style.display = 'flex';
+        phaseSelector.innerHTML = '';
+        phases.forEach(p => {
+            const opt = document.createElement('option');
+            opt.value = p.id;
+            const statusText = p.phase_status || 'Active';
+            opt.textContent = `${formatPhaseShortTag(p)} — ${statusText}`;
+            if (p.id === client.id) opt.selected = true;
+            phaseSelector.appendChild(opt);
+        });
+        phaseSelector.onchange = () => {
+            const target = phases.find(p => p.id === phaseSelector.value);
+            if (target) openEditClientModal(target, phases);
+        };
+    }
+    if (modalAddPhaseBtn) {
+        modalAddPhaseBtn.onclick = () => {
+            document.getElementById('add-client-modal').style.display = 'none';
+            openAddPhaseModal(rootClient, phases);
+        };
+    }
+    if (deletePhaseBtn) {
+        deletePhaseBtn.style.display = (client.parent_company_id && phases.length > 1) ? 'inline-flex' : 'none';
+    }
+
+    document.getElementById('edit-phase-label').value = client.phase_label || (client.parent_company_id ? 'Phase 2' : 'Phase 1');
+    document.getElementById('edit-phase-fy').value = client.financial_year || '';
+    document.getElementById('edit-phase-status').value = client.phase_status || 'Active';
+
     document.getElementById('new-client-name').value = client.name;
     document.getElementById('new-client-intent').value = client.project_intent || '';
     document.getElementById('new-client-intent-title').value = client.project_intent_title || '';
@@ -328,7 +525,7 @@ async function openEditClientModal(client) {
         .eq('client_id', client.id)
         .order('created_at', { ascending: true })
         .limit(1)
-        .single();
+        .maybeSingle();
         
     editingProjectId = project ? project.id : null;
     document.getElementById('new-client-project').value = project ? project.name : '';
@@ -338,8 +535,198 @@ async function openEditClientModal(client) {
     document.getElementById('add-client-modal').style.display = 'flex';
 }
 
+function openAddPhaseModal(rootClient, groupPhases) {
+    const phases = sortPhasesList(
+        groupPhases && groupPhases.length > 0
+            ? groupPhases
+            : allGanttCompanies.filter(c => getOrgRootId(c) === getOrgRootId(rootClient))
+    );
+    const root = phases.find(p => !p.parent_company_id) || phases[0] || rootClient;
+    const sourcePhase = pickDefaultActivePhase(phases) || root;
+    const nextNum = phases.length + 1;
+    const suggestedLabel = `Phase ${nextNum}`;
+
+    addPhaseTargetOrg = { root, sourcePhase, phases, nextOrder: nextNum };
+
+    document.getElementById('add-phase-org-name').textContent = root.name || 'Client';
+    document.getElementById('phase-input-label').value = suggestedLabel;
+    document.getElementById('phase-input-fy').value = getCurrentIndianFY();
+    document.getElementById('phase-input-project-name').value = `${root.name} ${suggestedLabel}`;
+    document.getElementById('phase-input-start-date').value = '';
+    document.getElementById('phase-input-end-date').value = '';
+    document.getElementById('phase-mark-prev-completed').checked = true;
+    document.getElementById('phase-copy-settings').checked = true;
+
+    const hasOrgCsr = phases.some(p => p.has_csr_access === true || p.app_access === 'both');
+    const csrWrap = document.getElementById('phase-enable-csr-wrap');
+    const csrChk = document.getElementById('phase-enable-csr');
+    if (csrWrap && csrChk) {
+        csrWrap.style.display = hasOrgCsr ? 'flex' : 'none';
+        csrChk.checked = false;
+    }
+
+    const errEl = document.getElementById('add-phase-error');
+    if (errEl) { errEl.style.display = 'none'; errEl.textContent = ''; }
+
+    document.getElementById('add-phase-modal').style.display = 'flex';
+}
+
+window.submitNewPhase = async function() {
+    if (!addPhaseTargetOrg || !window.supabaseClient) return;
+    const { root, sourcePhase, phases, nextOrder } = addPhaseTargetOrg;
+
+    const phaseLabel = document.getElementById('phase-input-label').value.trim();
+    const fy = document.getElementById('phase-input-fy').value.trim();
+    const projTitle = document.getElementById('phase-input-project-name').value.trim();
+    const startDate = document.getElementById('phase-input-start-date').value || null;
+    const endDate = document.getElementById('phase-input-end-date').value || null;
+    const markPrevCompleted = document.getElementById('phase-mark-prev-completed').checked;
+    const copySettings = document.getElementById('phase-copy-settings').checked;
+    const enableCsrEl = document.getElementById('phase-enable-csr');
+    const enableCsr = Boolean(enableCsrEl && enableCsrEl.checked);
+    const errEl = document.getElementById('add-phase-error');
+    const btn = document.getElementById('btn-submit-new-phase');
+
+    const showPhaseErr = (msg) => {
+        if (errEl) { errEl.textContent = msg; errEl.style.display = 'block'; }
+    };
+
+    if (!phaseLabel) { showPhaseErr('Phase Label is required (e.g. Phase 2).'); return; }
+    if (!fy) { showPhaseErr('Financial Year is required (e.g. FY 2026-27).'); return; }
+    if (!projTitle) { showPhaseErr('Header Project Title is required.'); return; }
+
+    errEl.style.display = 'none';
+    const origText = btn.innerHTML;
+    btn.disabled = true;
+    btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Creating Phase...';
+
+    try {
+        const src = sourcePhase || root;
+        const hasSlugColumn = Object.prototype.hasOwnProperty.call(root || {}, 'slug')
+            || Object.prototype.hasOwnProperty.call(src || {}, 'slug')
+            || allGanttCompanies.some(c => Object.prototype.hasOwnProperty.call(c, 'slug'));
+        const payload = {
+            name: root.name,
+            parent_company_id: root.id,
+            phase_label: phaseLabel,
+            financial_year: fy,
+            phase_status: 'Active',
+            phase_order: nextOrder,
+            app_access: enableCsr ? 'both' : 'gantt',
+            has_csr_access: enableCsr,
+            has_gantt_access: true,
+            profile_complete: enableCsr ? Boolean(src.profile_complete) : false,
+            project_start_date: startDate,
+            project_end_date: endDate
+        };
+        if (hasSlugColumn) {
+            payload.slug = makeUniqueCompanySlug(root.name, `${phaseLabel}-${fy}`);
+        }
+
+        if (copySettings) {
+            payload.logo_url = src.logo_url || null;
+            payload.project_intent = src.project_intent || null;
+            payload.project_intent_title = src.project_intent_title || null;
+            payload.show_intent = src.show_intent !== false;
+            payload.expected_outcomes = src.expected_outcomes || null;
+            payload.expected_outcomes_title = src.expected_outcomes_title || null;
+            payload.show_outcomes = src.show_outcomes !== false;
+            payload.show_map = src.show_map !== false;
+            payload.show_evolution = src.show_evolution !== false;
+            payload.show_scope_flow = src.show_scope_flow !== false;
+            payload.show_expense_tracker = src.show_expense_tracker !== false;
+            payload.show_time_log = src.show_time_log !== false;
+            payload.show_mom = src.show_mom !== false;
+            payload.gantt_columns = src.gantt_columns ? JSON.parse(JSON.stringify(src.gantt_columns)) : null;
+            payload.map_subtitle = src.map_subtitle || null;
+        }
+
+        let { data: createdPhase, error: insErr } = await window.supabaseClient
+            .from('companies')
+            .insert([payload])
+            .select()
+            .single();
+
+        if (insErr && /'slug'/i.test(insErr.message || '') && Object.prototype.hasOwnProperty.call(payload, 'slug')) {
+            const noSlugPayload = { ...payload };
+            delete noSlugPayload.slug;
+            const retry = await window.supabaseClient
+                .from('companies')
+                .insert([noSlugPayload])
+                .select()
+                .single();
+            createdPhase = retry.data;
+            insErr = retry.error;
+        }
+
+        if (insErr) {
+            if (String(insErr.message || '').includes('parent_company_id') || String(insErr.message || '').includes('phase_label')) {
+                throw new Error('Please run add_linked_workspace_phases.sql in Supabase SQL Editor first to enable multi-phase workspaces.');
+            }
+            throw new Error(insErr.message);
+        }
+
+        // Create default gantt_projects row for this new phase
+        await window.supabaseClient
+            .from('gantt_projects')
+            .insert([{ name: projTitle, client_id: createdPhase.id }]);
+
+        // Optionally copy background collage image URLs (branding only, zero tasks/logs/data)
+        if (copySettings) {
+            const { data: srcBgs } = await window.supabaseClient
+                .from('gantt_client_bg_images')
+                .select('image_url')
+                .eq('client_id', src.id);
+            if (srcBgs && srcBgs.length > 0) {
+                const bgRows = srcBgs.map(r => ({ client_id: createdPhase.id, image_url: r.image_url }));
+                await window.supabaseClient.from('gantt_client_bg_images').insert(bgRows);
+            }
+        }
+
+        // Mark previous active phase(s) Completed if selected
+        if (markPrevCompleted) {
+            const prevActiveIds = phases
+                .filter(p => p.id !== createdPhase.id && String(p.phase_status || 'Active').toLowerCase() !== 'completed')
+                .map(p => p.id);
+            if (prevActiveIds.length > 0) {
+                const { data: updatedRows, error: updErr } = await window.supabaseClient
+                    .from('companies')
+                    .update({ phase_status: 'Completed' })
+                    .in('id', prevActiveIds)
+                    .select('id, phase_status');
+
+                if (updErr || !updatedRows || updatedRows.length === 0) {
+                    alert('Phase 2 was created, but previous phase status could not be updated to Completed (please run the updated add_linked_workspace_phases.sql policy update in Supabase SQL Editor, or update Phase 1 status via Edit Client).');
+                }
+            }
+        }
+
+        // Cache new phase locally so admin.html renders name immediately without "Loading Client..."
+        localStorage.setItem('selectedClientName', createdPhase.name || root.name || '');
+        localStorage.setItem('selectedProjectName', projTitle || createdPhase.name || '');
+        localStorage.setItem('selectedClientObj', JSON.stringify(createdPhase));
+
+        document.getElementById('add-phase-modal').style.display = 'none';
+        btn.disabled = false;
+        btn.innerHTML = origText;
+
+        selectClientAndRedirect(createdPhase.id);
+    } catch (err) {
+        showPhaseErr(err.message || 'Failed to create new phase.');
+        btn.disabled = false;
+        btn.innerHTML = origText;
+    }
+};
+
 function selectClientAndRedirect(clientId) {
-    // Clear cached bg images so the new client's images are fetched fresh (no old-client flash)
+    // Pre-cache target client info so the next page paints immediately without "Loading Client..."
+    const targetObj = allGanttCompanies.find(c => c.id === clientId);
+    if (targetObj) {
+        localStorage.setItem('selectedClientName', targetObj.name || '');
+        localStorage.setItem('selectedClientObj', JSON.stringify(targetObj));
+    } else {
+        localStorage.removeItem('selectedClientName');
+    }
     localStorage.removeItem('selectedClientBgImages');
     if (typeof window.setClient === 'function') {
         window.setClient(clientId);
@@ -445,6 +832,20 @@ window.submitNewClient = async function() {
 
         btn.innerText = 'Saving Client...';
 
+        const linkedCsrId = !editingClientId
+            ? (document.getElementById('link-existing-csr-select')?.value || '').trim()
+            : '';
+        const targetExistingId = editingClientId || linkedCsrId || null;
+        const linkedCsrObj = linkedCsrId ? csrOnlyCompanies.find(c => c.id === linkedCsrId) : null;
+
+        const preservedHasCsr = Boolean(
+            (editingClientObj && (editingClientObj.has_csr_access || editingClientObj.app_access === 'both')) ||
+            linkedCsrObj
+        );
+        const phaseLabelVal = (document.getElementById('edit-phase-label')?.value || '').trim();
+        const phaseFyVal = (document.getElementById('edit-phase-fy')?.value || '').trim();
+        const phaseStatusVal = document.getElementById('edit-phase-status')?.value || 'Active';
+
         const updateData = { 
             name: nameInput,
             project_intent: intentInput,
@@ -463,27 +864,61 @@ window.submitNewClient = async function() {
             project_start_date: document.getElementById('new-client-start-date').value || null,
             project_end_date: document.getElementById('new-client-end-date').value || null,
             map_subtitle: mapSubtitleInput || null,
-            app_access: 'gantt',
+            phase_label: phaseLabelVal || 'Phase 1',
+            financial_year: phaseFyVal || null,
+            phase_status: phaseStatusVal,
+            app_access: preservedHasCsr ? 'both' : 'gantt',
+            has_csr_access: preservedHasCsr,
             has_gantt_access: true
         };
+        if (!targetExistingId) {
+            if (allGanttCompanies.some(c => Object.prototype.hasOwnProperty.call(c, 'slug'))) {
+                updateData.slug = makeUniqueCompanySlug(nameInput, phaseLabelVal || 'phase-1');
+            }
+            updateData.phase_order = 1;
+        }
         if (logoUrl) updateData.logo_url = logoUrl;
 
         let clientData;
 
-        if (editingClientId) {
-            // Update existing client
-            const { data, error } = await window.supabaseClient
+        const stripOptionalCompanyFields = (obj, errMsg) => {
+            const copy = { ...obj };
+            if (/phase_label|phase_status|financial_year|phase_order/i.test(errMsg || '')) {
+                delete copy.phase_label;
+                delete copy.financial_year;
+                delete copy.phase_status;
+                delete copy.phase_order;
+            }
+            if (/'slug'|slug/i.test(errMsg || '')) {
+                delete copy.slug;
+            }
+            return copy;
+        };
+
+        if (targetExistingId) {
+            // Update existing client (editing OR upgrading existing CSR-only client to CSR + Tracker)
+            let { data, error } = await window.supabaseClient
                 .from('companies')
                 .update(updateData)
-                .eq('id', editingClientId)
+                .eq('id', targetExistingId)
                 .select()
                 .single();
+            if (error && /phase_label|phase_status|financial_year|phase_order|slug/i.test(error.message || '')) {
+                const retry = await window.supabaseClient
+                    .from('companies')
+                    .update(stripOptionalCompanyFields(updateData, error.message))
+                    .eq('id', targetExistingId)
+                    .select()
+                    .single();
+                data = retry.data;
+                error = retry.error;
+            }
             if (error) throw new Error(error.message);
             clientData = data;
 
-            // Update project if needed
+            // Update or create default gantt_projects row
             if (projInput) {
-                if (editingProjectId) {
+                if (editingClientId && editingProjectId) {
                     const { error: projError } = await window.supabaseClient
                         .from('gantt_projects')
                         .update({ name: projInput })
@@ -492,17 +927,26 @@ window.submitNewClient = async function() {
                 } else {
                     const { error: projError } = await window.supabaseClient
                         .from('gantt_projects')
-                        .insert([{ name: projInput, client_id: editingClientId }]);
+                        .insert([{ name: projInput, client_id: targetExistingId }]);
                     if (projError) console.error('Project creation error:', projError);
                 }
             }
         } else {
-            // Insert new Client
-            const { data, error } = await window.supabaseClient
+            // Insert new Client (with fallback if phase columns are not migrated yet)
+            let { data, error } = await window.supabaseClient
                 .from('companies')
                 .insert([updateData])
                 .select()
                 .single();
+            if (error && /phase_label|phase_status|financial_year|phase_order|slug/i.test(error.message || '')) {
+                const retry = await window.supabaseClient
+                    .from('companies')
+                    .insert([stripOptionalCompanyFields(updateData, error.message)])
+                    .select()
+                    .single();
+                data = retry.data;
+                error = retry.error;
+            }
             if (error) throw new Error(error.message);
             clientData = data;
 
@@ -579,31 +1023,64 @@ function showError(msg) {
     errorMsg.style.display = 'block';
 }
 
+async function deleteSinglePhaseRecords(clientId) {
+    // Delete all dependent Gantt records first
+    await window.supabaseClient.from('gantt_time_logs').delete().eq('client_id', clientId);
+    await window.supabaseClient.from('gantt_expenses').delete().eq('client_id', clientId);
+    await window.supabaseClient.from('gantt_tasks').delete().eq('client_id', clientId);
+    await window.supabaseClient.from('gantt_client_roadmap').delete().eq('client_id', clientId);
+    await window.supabaseClient.from('gantt_client_evolution').delete().eq('client_id', clientId);
+    await window.supabaseClient.from('gantt_map_markers').delete().eq('client_id', clientId);
+    await window.supabaseClient.from('gantt_client_bg_images').delete().eq('client_id', clientId);
+    await window.supabaseClient.from('gantt_mom_action_items').delete().eq('client_id', clientId);
+    await window.supabaseClient.from('gantt_mom_meetings').delete().eq('client_id', clientId);
+    await window.supabaseClient.from('gantt_mom_dropdown_options').delete().eq('client_id', clientId);
+    await window.supabaseClient.from('gantt_projects').delete().eq('client_id', clientId);
+    await window.supabaseClient.from('profiles').update({ client_id: null }).eq('client_id', clientId);
+
+    const { error } = await window.supabaseClient.from('companies').delete().eq('id', clientId);
+    if (error) throw new Error(error.message);
+
+    if (window.currentClientId === clientId || localStorage.getItem('selectedClientId') === clientId) {
+        localStorage.removeItem('selectedClientId');
+        window.currentClientId = null;
+    }
+}
+
+window.deleteSelectedChildPhase = async function() {
+    if (!editingClientId || !editingClientObj || !editingClientObj.parent_company_id) return;
+    const label = formatPhaseShortTag(editingClientObj);
+    if (!confirm(`Delete ${label} for ${editingClientObj.name}? Only this phase's tasks, expenses, time logs, and MOM items will be removed. Phase 1 stays safe.`)) {
+        return;
+    }
+    try {
+        await deleteSinglePhaseRecords(editingClientId);
+        document.getElementById('add-client-modal').style.display = 'none';
+        renderClientGrid();
+    } catch (err) {
+        alert('Failed to delete phase: ' + err.message);
+    }
+};
+
+async function deleteClientGroup(phases) {
+    if (!window.supabaseClient) return;
+    try {
+        // Delete child phases before parent root so FK references clear cleanly
+        const ordered = [...(phases || [])].sort((a, b) => (a.parent_company_id ? 0 : 1) - (b.parent_company_id ? 0 : 1));
+        for (const p of ordered) {
+            await deleteSinglePhaseRecords(p.id);
+        }
+        renderClientGrid();
+    } catch (err) {
+        alert('Failed to delete client: ' + err.message);
+    }
+}
+
 async function deleteClient(clientId) {
     if (!window.supabaseClient) return;
-
     try {
-        // Delete all dependent records first
-        await window.supabaseClient.from('gantt_time_logs').delete().eq('client_id', clientId);
-        await window.supabaseClient.from('gantt_expenses').delete().eq('client_id', clientId);
-        await window.supabaseClient.from('gantt_tasks').delete().eq('client_id', clientId);
-        await window.supabaseClient.from('gantt_projects').delete().eq('client_id', clientId);
-        
-        // Unlink any profiles (Admins or Clients) attached to this client so we don't hit foreign key errors
-        await window.supabaseClient.from('profiles').update({ client_id: null }).eq('client_id', clientId);
-        
-        // Finally, delete the client
-        const { error } = await window.supabaseClient.from('companies').delete().eq('id', clientId);
-
-        if (error) {
-            alert('Failed to delete client: ' + error.message);
-        } else {
-            if (window.currentClientId === clientId) {
-                localStorage.removeItem('selectedClientId');
-                window.currentClientId = null;
-            }
-            renderClientGrid(); // refresh grid
-        }
+        await deleteSinglePhaseRecords(clientId);
+        renderClientGrid();
     } catch (err) {
         alert('An unexpected error occurred: ' + err.message);
     }

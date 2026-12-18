@@ -68,10 +68,10 @@ async function expFetchExpenses(limit = null) {
             <td>${exp.receipt_url && isValidReceiptUrl(exp.receipt_url) ? `<a href="${esc(exp.receipt_url)}" target="_blank" rel="noopener noreferrer" class="receipt-link"><i class="fas fa-external-link-alt"></i></a>` : '-'}</td>
             <td>
                 <div style="display: flex; gap: 8px;">
-                    <button class="btn-delete" style="background: #6366f1;" onclick="expEditExpense('${exp.id}')">
+                    <button class="btn-delete" style="background: #6366f1;" onclick="expEditExpense('${esc(exp.id)}')">
                         <i class="fas fa-edit"></i>
                     </button>
-                    <button class="btn-delete" onclick="expDeleteExpense('${exp.id}')">
+                    <button class="btn-delete" onclick="expDeleteExpense('${esc(exp.id)}')">
                         <i class="fas fa-trash"></i>
                     </button>
                 </div>
