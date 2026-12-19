@@ -280,10 +280,10 @@ const AppContent: React.FC = () => {
                     has_gantt_access: isOptimisticImpersonating ? false : (cachedProfile?.has_gantt_access ?? prev?.has_gantt_access ?? false)
                 }));
 
-                // Only resolve loading optimistically if we have a real cached profile (or non-impersonating admin),
+                // Only resolve loading optimistically if we have a real cached profile (or known admin),
                 // so fresh client logins don't briefly flash the wrong module/Gateway before entitlements load.
-                const isOptimisticAdmin = (normalizedDefault === 'admin' || normalizedDefault === 'super_admin') && !isOptimisticImpersonating;
-                if (optimisticEffectiveRole && (cachedProfile || isOptimisticAdmin) && !window.location.pathname.startsWith('/company/first-run')) {
+                const isKnownAdmin = normalizedDefault === 'admin' || normalizedDefault === 'super_admin';
+                if (optimisticEffectiveRole && (cachedProfile || isKnownAdmin) && !window.location.pathname.startsWith('/company/first-run')) {
                     setLoading(false);
                     setHydrationComplete(true);
                     hydrationCompleteRef.current = true;

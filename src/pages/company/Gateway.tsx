@@ -49,8 +49,12 @@ const Gateway: React.FC = () => {
             const rootId = currentRow?.parent_company_id || targetBaseId;
             const { data: familyRows } = await supabase
                 .from('companies')
-                .select('id, parent_company_id, phase_status, phase_order, created_at, app_access, has_gantt_access, has_csr_access')
+                .select('*')
                 .or(`id.eq.${rootId},parent_company_id.eq.${rootId}`);
+
+            const orgHasCsrAccess = (familyRows || []).some(
+                (r: any) => String(r.app_access || '').toLowerCase().trim() === 'both' || r.has_csr_access === true
+            );
 
             let ganttPhases = (familyRows || [])
                 .filter((c: any) => {
@@ -81,13 +85,20 @@ const Gateway: React.FC = () => {
             }
 
             const storedId = localStorage.getItem('selectedClientId');
-            if (storedId && ganttPhases.some((p: any) => p.id === storedId)) {
-                return storedId;
-            }
-
             const activeOnes = ganttPhases.filter((p: any) => String(p.phase_status || 'Active').toLowerCase() !== 'completed');
             const preferredPhase = activeOnes.length > 0 ? activeOnes[activeOnes.length - 1] : ganttPhases[ganttPhases.length - 1];
-            return preferredPhase?.id || targetBaseId;
+            const finalId = (storedId && ganttPhases.some((p: any) => p.id === storedId))
+                ? storedId
+                : (preferredPhase?.id || targetBaseId);
+
+            try {
+                sessionStorage.setItem(
+                    `gantt_phases_cache_${finalId}`,
+                    JSON.stringify({ ts: Date.now(), phases: ganttPhases, orgHasCsrAccess })
+                );
+            } catch {}
+
+            return finalId;
         } catch {
             return targetBaseId;
         }

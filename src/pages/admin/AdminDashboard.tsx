@@ -153,25 +153,51 @@ const AdminDashboard: React.FC = () => {
   const fetchData = async () => {
     setLoading(true);
     try {
-      // Fetch companies using standard authenticated supabase client
-      const { data: companiesData, error: compError } = await supabase
-        .from('companies')
-        .select('*')
-        .or('app_access.in.(csr,both),has_csr_access.eq.true')
-        .order('name', { ascending: true });
-        
+      // Fetch all core admin datasets in parallel for fast first paint
+      const [
+        { data: companiesData, error: compError },
+        { data: trackerRows },
+        { data: docRepoData },
+        { data: profilesData },
+        { data: compUsersData },
+        { data: ngoUsersData }
+      ] = await Promise.all([
+        supabase
+          .from('companies')
+          .select('*')
+          .or('app_access.in.(csr,both),has_csr_access.eq.true')
+          .order('name', { ascending: true }),
+        supabase
+          .from('companies')
+          .select('id, name, parent_company_id, phase_label, financial_year, phase_status, app_access, has_csr_access, has_gantt_access')
+          .or('app_access.in.(gantt,both),has_gantt_access.eq.true')
+          .order('name', { ascending: true }),
+        supabase
+          .from('document_repository')
+          .select('*')
+          .order('display_order')
+          .order('step_number'),
+        supabase
+          .from('profiles')
+          .select('*')
+          .order('role'),
+        supabase.from('company_users').select('*'),
+        supabase.from('ngo_users').select('user_id')
+      ]);
+
       if (compError) console.error("Error fetching companies:", compError);
-        
+
       setCompanies(companiesData || []);
-
-      const { data: trackerRows } = await supabase
-        .from('companies')
-        .select('id, name, parent_company_id, phase_label, financial_year, phase_status, app_access, has_csr_access, has_gantt_access')
-        .or('app_access.in.(gantt,both),has_gantt_access.eq.true')
-        .order('name', { ascending: true });
       setAllTrackers((trackerRows as Company[]) || []);
+      setSubscriptions([]);
+      setSubscriptionPlans([]);
+      setDocRepo(docRepoData || []);
+      setUsersList(profilesData || []);
+      setCompanyUsers(compUsersData || []);
+      setNgoUserIds(new Set((ngoUsersData || []).map((n: any) => n.user_id).filter(Boolean)));
+      setLoading(false);
 
-      // Fetch signed urls for logos in parallel
+      // Sign private company-documents logos in background without blocking dashboard render
       if (companiesData) {
         const urls: Record<string, string> = {};
         await Promise.all(
@@ -200,33 +226,6 @@ const AdminDashboard: React.FC = () => {
         );
         setSignedLogoUrls(urls);
       }
-
-      // Note: Subscriptions are managed on the company side, initialize empty to avoid 404s
-      setSubscriptions([]);
-      setSubscriptionPlans([]);
-
-      // Fetch document repository
-      const { data: docRepoData } = await supabase
-        .from('document_repository')
-        .select('*')
-        .order('display_order')
-        .order('step_number');
-      setDocRepo(docRepoData || []);
-
-      // Fetch users for user management
-      const { data: profilesData } = await supabase
-        .from('profiles')
-        .select('*')
-        .order('role');
-      setUsersList(profilesData || []);
-
-      // Fetch company_users & ngo_users to classify assigned vs unassigned users cleanly
-      const [{ data: compUsersData }, { data: ngoUsersData }] = await Promise.all([
-        supabase.from('company_users').select('*'),
-        supabase.from('ngo_users').select('user_id')
-      ]);
-      setCompanyUsers(compUsersData || []);
-      setNgoUserIds(new Set((ngoUsersData || []).map((n: any) => n.user_id).filter(Boolean)));
     } catch (err: any) {
       setError(err.message || 'Failed to fetch data');
     } finally {

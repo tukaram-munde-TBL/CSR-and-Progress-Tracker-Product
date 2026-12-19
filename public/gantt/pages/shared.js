@@ -93,6 +93,16 @@ window.supabaseClientReady = new Promise(resolve => {
 // --- AUTH UTILITIES ---
 
 async function fetchUserRole(userId) {
+    try {
+        const cachedRaw = sessionStorage.getItem('gantt_role_cache_' + userId);
+        if (cachedRaw) {
+            const cached = JSON.parse(cachedRaw);
+            if (cached && cached.ts && (Date.now() - cached.ts) < 120000 && cached.data) {
+                return cached.data;
+            }
+        }
+    } catch (e) {}
+
     await window.supabaseClientReady;
     const { data, error } = await window.supabaseClient
         .from('profiles')
@@ -100,12 +110,16 @@ async function fetchUserRole(userId) {
         .eq('id', userId)
         .single();
     if (error) return { role: 'client', name: null, client_id: null, assigned_projects: [] };
-    return {
+    const result = {
         role: data?.role || 'client',
         name: data?.full_name || null,
         client_id: data?.client_id || null,
         assigned_projects: data?.assigned_projects || []
     };
+    try {
+        sessionStorage.setItem('gantt_role_cache_' + userId, JSON.stringify({ ts: Date.now(), data: result }));
+    } catch (e) {}
+    return result;
 }
 window.fetchUserRole = fetchUserRole;
 
@@ -285,6 +299,22 @@ function pickDefaultPhase(phases) {
 async function loadClientPhasesForClient(clientId) {
     if (!clientId || !window.supabaseClient) return [];
     try {
+        try {
+            const cachedRaw = sessionStorage.getItem('gantt_phases_cache_' + clientId);
+            if (cachedRaw) {
+                const cached = JSON.parse(cachedRaw);
+                if (cached && cached.ts && (Date.now() - cached.ts) < 120000 && Array.isArray(cached.phases) && cached.phases.length > 0) {
+                    window.orgHasCsrAccess = Boolean(cached.orgHasCsrAccess);
+                    cached.phases.forEach(r => {
+                        if (!window.globalClients.find(gc => gc.id === r.id)) {
+                            window.globalClients.push(r);
+                        }
+                    });
+                    return sortClientPhases(cached.phases);
+                }
+            }
+        } catch (e) {}
+
         let currentRow = (window.globalClients || []).find(c => c.id === clientId) || null;
         if (!currentRow) {
             const { data, error } = await window.supabaseClient
@@ -333,7 +363,14 @@ async function loadClientPhasesForClient(clientId) {
             }
         }
 
-        return sortClientPhases(ganttPhases.length > 0 ? ganttPhases : [currentRow]);
+        const sortedPhases = sortClientPhases(ganttPhases.length > 0 ? ganttPhases : [currentRow]);
+        try {
+            sessionStorage.setItem(
+                'gantt_phases_cache_' + clientId,
+                JSON.stringify({ ts: Date.now(), phases: sortedPhases, orgHasCsrAccess: window.orgHasCsrAccess })
+            );
+        } catch (e) {}
+        return sortedPhases;
     } catch (e) {
         return [];
     }
